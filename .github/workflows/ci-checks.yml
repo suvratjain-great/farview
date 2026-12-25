@@ -14,13 +14,10 @@ on:
       - 'tests/e2e/datachannel-recovery.test.mjs'
       - 'tests/linux/**'
       - 'tests/media/**'
-      - 'tests/macos/**'
       - 'tailrtc/**'
       - 'linux/**'
-      - 'macos/**'
       - 'shared/**'
       - '.github/workflows/ci-checks.yml'
-      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:
@@ -38,7 +35,6 @@ jobs:
       web: ${{ steps.filter.outputs.web }}
       tailrtc: ${{ steps.filter.outputs.tailrtc }}
       linux: ${{ steps.filter.outputs.linux }}
-      macos: ${{ steps.filter.outputs.macos }}
     steps:
       - name: Checkout repository
         if: github.event_name != 'workflow_dispatch'
@@ -61,7 +57,6 @@ jobs:
               echo "web=true"
               echo "tailrtc=true"
               echo "linux=true"
-              echo "macos=true"
             } >> "$GITHUB_OUTPUT"
             exit 0
           }
@@ -85,7 +80,6 @@ jobs:
           web=false
           tailrtc=false
           linux=false
-          macos=false
 
           while IFS= read -r f; do
             [[ -z "$f" ]] && continue
@@ -96,7 +90,6 @@ jobs:
               web/*|scripts/minify-web*|scripts/minify_web_assets.py)
                 web=true
                 linux=true
-                macos=true
                 ;;
               tests/*.test.mjs|tests/web_smoke.py|tests/e2e/smoke/*|tests/e2e/datachannel-recovery.test.mjs)
                 web=true
@@ -104,17 +97,12 @@ jobs:
               tailrtc/*)
                 tailrtc=true
                 linux=true
-                macos=true
                 ;;
               shared/*)
                 linux=true
-                macos=true
                 ;;
               linux/*|tests/linux/*|tests/media/*)
                 linux=true
-                ;;
-              macos/*|tests/macos/*|.github/workflows/release.yml)
-                macos=true
                 ;;
             esac
           done <<< "$diff_output"
@@ -123,7 +111,6 @@ jobs:
             echo "web=$web"
             echo "tailrtc=$tailrtc"
             echo "linux=$linux"
-            echo "macos=$macos"
           } >> "$GITHUB_OUTPUT"
 
   web-checks:
@@ -261,29 +248,3 @@ jobs:
           DEB="dist/tailremote_0.0.0-ci_${{ matrix.arch }}.deb"
           dpkg-deb --info "$DEB"
           dpkg-deb --contents "$DEB"
-
-  macos-tests:
-    name: macOS HostHTTPServerTests
-    needs: changes
-    if: >-
-      needs.changes.outputs.macos == 'true' &&
-      (github.repository != 'LewisOrton/tailremote-dev' || github.event_name == 'workflow_dispatch')
-    runs-on: macos-15
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Cache Mbed TLS (macOS)
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: tailrtc/.deps/mbedtls-min
-          key: mbedtls-macos-${{ runner.arch }}-${{ hashFiles('tailrtc/scripts/build_mbedtls_min.sh', 'tailrtc/third_party/mbedtls_tailrtc_config.h', 'tailrtc/third_party/apple_alt/**') }}
-
-      - name: Build minimal Mbed TLS 3.6.x
-        run: ./tailrtc/scripts/build_mbedtls_min.sh
-
-      - name: Run macOS HostHTTPServerTests
-        run: swift test --package-path macos --filter HostHTTPServerTests
-
-      - name: Run macOS release contract tests
-        run: python3 -m unittest -v tests/macos/test_release_contract.py
