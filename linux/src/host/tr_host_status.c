@@ -32,7 +32,8 @@ static void write_update_json(tr_jb_t *jb, const tr_update_info_t *upd, const ch
     tr_jb_obj_end(jb);
 }
 
-static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool is_direct_req, size_t *out_len) {
+static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool is_direct_req,
+                               bool unlock_ok, size_t *out_len) {
     tr_display_t displays[TR_MAX_DISPLAYS];
     int disp_count = tr_capture_list_displays_cached(displays, TR_MAX_DISPLAYS);
     if (disp_count < 0) disp_count = 0;
@@ -87,8 +88,8 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     tr_jb_kv_uint(&jb, "connections", active_count);
     tr_jb_kv_str(&jb, "networkError", host->ts.error);
     tr_jb_kv_bool(&jb, "launchAtLogin", launch_at_login);
-    tr_jb_kv_bool(&jb, "remoteUnlock", host->can_unlock);
-    tr_jb_kv_bool(&jb, "canUnlock", host->can_unlock);
+    tr_jb_kv_bool(&jb, "remoteUnlock", host->can_unlock && unlock_ok);
+    tr_jb_kv_bool(&jb, "canUnlock", host->can_unlock && unlock_ok);
     tr_jb_kv_bool(&jb, "sessionLocked", host->session_locked);
     tr_jb_kv_bool(&jb, "displayModes", cap_modes);
     tr_jb_kv_bool(&jb, "virtualDisplays", cap_vdisp);
@@ -290,7 +291,8 @@ void tr_host_handle_status(tr_host_t *host, tailhttp_conn_t *conn,
     request_update_refresh(host);
     tr_host_reap_stale_sessions(host);
     size_t jlen = 0;
-    char *json = build_status_json(host, req, is_direct_req, &jlen);
+    char *json = build_status_json(host, req, is_direct_req,
+                                   tr_host_unlock_transport_ok(host, conn, req, is_direct_req), &jlen);
     tailhttp_send_json(conn, 200, json, jlen, NULL);
     free(json);
 }
@@ -328,7 +330,7 @@ void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn) {
     if (!supported) {
         tailhttp_send_error(
             conn, 409,
-            "Automatic updates are not available on this system. Download the latest release from GitHub.",
+            "Automatic updates are not available. Install the new package by hand.",
             NULL, false);
         return;
     }
@@ -411,7 +413,9 @@ void tr_host_handle_index_html(tr_host_t *host, tailhttp_conn_t *conn, const tai
     }
 
     size_t status_len = 0;
-    char *status_json = build_status_json(host, req, is_direct_req, &status_len);
+    char *status_json = build_status_json(host, req, is_direct_req,
+                                          tr_host_unlock_transport_ok(host, conn, req, is_direct_req),
+                                          &status_len);
     size_t safe_len = 0;
     char *safe_json = status_json ? tr_json_escape_inline_script(status_json, status_len, &safe_len) : NULL;
     free(status_json);

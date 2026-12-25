@@ -38,7 +38,8 @@ static bool load_direct_state(uint16_t host_port, bool *enabled_out, uint16_t *p
 
     tr_direct_settings_t cfg;
     tr_settings_load_direct(&cfg);
-    if (enabled_out) *enabled_out = tr_settings_resolve_direct_enabled(&cfg, tr_tailscale_is_installed());
+    (void)tr_direct_settings_retire_weak_token(&cfg);
+    if (enabled_out) *enabled_out = tr_settings_resolve_direct_enabled(&cfg);
     if (port_out) *port_out = cfg.port ? cfg.port : TR_DIRECT_DEFAULT_PORT;
     if (tok_out && tok_cap > 0) snprintf(tok_out, tok_cap, "%s", cfg.token);
     return true;
@@ -163,9 +164,8 @@ int tr_cli_cmd_direct(int argc, char **argv) {
         free(resp_body);
         tr_direct_settings_t cfg;
         tr_settings_load_direct(&cfg);
-        if (!cfg.has_enabled) {
-            cfg.enabled = tr_settings_resolve_direct_enabled(&cfg, tr_tailscale_is_installed());
-        }
+        (void)tr_direct_settings_retire_weak_token(&cfg);
+        cfg.enabled = tr_settings_resolve_direct_enabled(&cfg);
         if (cfg.port == 0) cfg.port = TR_DIRECT_DEFAULT_PORT;
         if (has_enabled) cfg.enabled = set_enabled;
         if (has_port) cfg.port = (uint16_t)set_port;

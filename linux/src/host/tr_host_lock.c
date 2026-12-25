@@ -375,19 +375,14 @@ void tr_host_handle_unlock(tr_host_t *host, tailhttp_conn_t *conn, const tailhtt
     const char *message = "Enter your password.", *code = "unlock-password";
     if (!valid) goto done;
     pthread_mutex_lock(&host->mu);
-    uint64_t now = tr_host_now_ms();
-    if (now - host->unlock_window_ms >= 60000) {
-        host->unlock_window_ms = now;
-        host->unlock_failures = 0;
-    }
     bool available = host->can_unlock && !host->stopping;
-    bool limited = host->unlock_failures >= 5 || host->unlock_busy;
+    bool limited = tr_unlock_blocked(&host->unlock_throttle, tr_host_now_ms()) || host->unlock_busy;
     if (available && !limited) host->unlock_busy = true;
     pthread_mutex_unlock(&host->mu);
     if (!available) {
         status = 409; message = "Unlock this desktop on the host."; code = "unlock-unavailable";
     } else if (limited) {
-        status = 429; message = "Too many attempts. Try again in a minute."; code = "unlock-limited";
+        status = 429; message = "Too many attempts. Try again later."; code = "unlock-limited";
     } else {
 #ifdef TAILREMOTE_HAS_SDBUS
         int result = verify_password(password, sizeof(password));
@@ -396,8 +391,7 @@ void tr_host_handle_unlock(tr_host_t *host, tailhttp_conn_t *conn, const tailhtt
         message = result == PAM_SUCCESS ? "Could not unlock. Try again." : "Incorrect password. Try again.";
         code = result == PAM_SUCCESS ? "unlock-failed" : "unlock-incorrect";
         pthread_mutex_lock(&host->mu);
-        if (result != PAM_SUCCESS) host->unlock_failures++;
-        else host->unlock_failures = 0;
+        tr_unlock_record(&host->unlock_throttle, result == PAM_SUCCESS, tr_host_now_ms());
         host->unlock_busy = false;
         pthread_mutex_unlock(&host->mu);
 #else

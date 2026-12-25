@@ -1,4 +1,5 @@
 #include "tr_tailscale.h"
+#include "util/tr_netaddr.h"
 #include "tr_json.h"
 #include "tr_proc.h"
 
@@ -448,6 +449,8 @@ size_t tr_tailscale_local_ipv4s(char out[][64], size_t max_out) {
         struct sockaddr_in *sin = (struct sockaddr_in *)ifa->ifa_addr;
         char ip[64];
         if (!inet_ntop(AF_INET, &sin->sin_addr, ip, sizeof(ip))) continue;
+        /* Never advertise a public address for Direct Network or WebRTC. */
+        if (!tr_ip_is_private(ip)) continue;
         bool dup = false;
         for (size_t j = 0; j < count; ++j) {
             if (strcmp(out[j], ip) == 0) { dup = true; break; }

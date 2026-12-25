@@ -1,4 +1,5 @@
 #include "mdns/tr_mdns.h"
+#include "util/tr_netaddr.h"
 
 #include <arpa/inet.h>
 #include <ctype.h>
@@ -158,6 +159,22 @@ static ssize_t recv_instance_response(int sock, uint16_t expected_qid,
             return got;
         }
     }
+}
+
+/* Which address a multicast query leaves from decides whether it is answered. */
+static int multicast_source_is_private(void) {
+    int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    CHECK(fd >= 0);
+    struct sockaddr_in dst, src;
+    memset(&dst, 0, sizeof(dst));
+    dst.sin_family = AF_INET;
+    dst.sin_port = htons(5353);
+    inet_pton(AF_INET, "224.0.0.251", &dst.sin_addr);
+    socklen_t len = sizeof(src);
+    CHECK(connect(fd, (struct sockaddr *)&dst, sizeof(dst)) == 0);
+    CHECK(getsockname(fd, (struct sockaddr *)&src, &len) == 0);
+    close(fd);
+    return tr_ipv4_is_private(ntohl(src.sin_addr.s_addr));
 }
 
 static size_t build_query(uint8_t *buf, size_t cap, uint16_t qid,
@@ -406,9 +423,14 @@ int main(void) {
     CHECK(sent == (ssize_t)qlen);
 
     ssize_t got = recv_instance_response(sock, 0xBEEF, lan_fqdn, resp, sizeof(resp), 2000);
-    CHECK(got > 12);
-    CHECK(rd_u16(resp) == 0xBEEF);
-    verify_records(resp, (size_t)got, 10, cfg.display_name);
+    if (multicast_source_is_private()) {
+        CHECK(got > 12);
+        CHECK(rd_u16(resp) == 0xBEEF);
+        verify_records(resp, (size_t)got, 10, cfg.display_name);
+    } else {
+        /* Queries from a public or reserved address must go unanswered. */
+        CHECK(got == -1);
+    }
 
     close(sock);
     tr_mdns_stop(mdns);
@@ -444,6 +466,14 @@ int main(void) {
     sent = sendto(ts_sock, q, qlen, 0, (const struct sockaddr *)&dst, sizeof(dst));
     CHECK(sent == (ssize_t)qlen);
     got = recv_instance_response(ts_sock, 0xCAFE, ts_fqdn, resp, sizeof(resp), 2000);
+    if (!multicast_source_is_private()) {
+        CHECK(got == -1);
+        close(ts_sock);
+        tr_mdns_stop(ts_mdns);
+        tr_mdns_stop(compete_mdns);
+        printf("test_mdns: PASS (non-private interface: live replies correctly withheld)\n");
+        return 0;
+    }
     CHECK(got > 12);
     CHECK(rd_u16(resp) == 0xCAFE);
     verify_tailscale_records(resp, (size_t)got, 10, ts_cfg.display_name);

@@ -1,4 +1,5 @@
 #include "mdns/tr_mdns.h"
+#include "util/tr_netaddr.h"
 
 #include <arpa/inet.h>
 #include <ctype.h>
@@ -517,7 +518,9 @@ static void *mdns_thread_main(void *arg) {
             socklen_t srclen = sizeof(src);
             ssize_t n = recvfrom(m->sock_fd, rx, sizeof(rx), 0,
                                  (struct sockaddr *)&src, &srclen);
-            if (n > 0) {
+            /* Answer only the local network or VPN. */
+            if (n > 0 && srclen >= sizeof(src) && src.sin_family == AF_INET &&
+                tr_ipv4_is_private(ntohl(src.sin_addr.s_addr))) {
                 uint8_t tx[1500];
                 bool unicast = false;
                 size_t tx_len = tr_mdns_handle_query(&m->cfg, rx, (size_t)n,

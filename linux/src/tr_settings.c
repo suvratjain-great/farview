@@ -317,11 +317,8 @@ void tr_settings_load_direct(tr_direct_settings_t *out) {
     tr_json_free(root);
 }
 
-bool tr_settings_resolve_direct_enabled(const tr_direct_settings_t *cfg, bool tailscale_installed) {
-    if (cfg && cfg->has_enabled) {
-        return cfg->enabled;
-    }
-    return !tailscale_installed;
+bool tr_settings_resolve_direct_enabled(const tr_direct_settings_t *cfg) {
+    return cfg && cfg->has_enabled && cfg->enabled;
 }
 
 bool tr_settings_save_direct(const tr_direct_settings_t *cfg) {
@@ -345,23 +342,27 @@ bool tr_settings_load_share_tab_is_direct(void) {
     return is_direct;
 }
 
-bool tr_settings_local_key_path(char *out, size_t cap) {
+static bool sibling_path(const char *name, char *out, size_t cap) {
     if (!out || cap == 0) return false;
     const char *override = getenv("TAILREMOTE_SETTINGS_PATH");
     if (override && override[0]) {
         const char *slash = strrchr(override, '/');
         if (slash && slash != override) {
             size_t dir_len = (size_t)(slash - override);
-            int n = snprintf(out, cap, "%.*s/local.key", (int)dir_len, override);
+            int n = snprintf(out, cap, "%.*s/%s", (int)dir_len, override, name);
             return n > 0 && (size_t)n < cap;
         }
-        int n = snprintf(out, cap, "local.key");
+        int n = snprintf(out, cap, "%s", name);
         return n > 0 && (size_t)n < cap;
     }
     char dir[PATH_MAX];
     if (!tr_settings_config_dir(dir, sizeof(dir))) return false;
-    int n = snprintf(out, cap, "%s/local.key", dir);
+    int n = snprintf(out, cap, "%s/%s", dir, name);
     return n > 0 && (size_t)n < cap;
+}
+
+bool tr_settings_local_key_path(char *out, size_t cap) {
+    return sibling_path("local.key", out, cap);
 }
 
 bool tr_settings_is_valid_local_key(const char *key) {
@@ -390,11 +391,8 @@ bool tr_settings_write_local_key(const char *key) {
     return ok;
 }
 
-bool tr_settings_read_local_key(char *out, size_t cap) {
-    if (!out || cap < TR_LOCAL_KEY_HEX_LEN + 1) return false;
+static bool read_key_file(const char *path, char out[TR_LOCAL_KEY_HEX_LEN + 1]) {
     out[0] = '\0';
-    char path[PATH_MAX];
-    if (!tr_settings_local_key_path(path, sizeof(path))) return false;
     if (!verify_or_repair_parent_dir(path, false)) return false;
     int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) return false;
@@ -425,6 +423,34 @@ bool tr_settings_read_local_key(char *out, size_t cap) {
     if (!tr_settings_is_valid_local_key(buf)) return false;
     memcpy(out, buf, TR_LOCAL_KEY_HEX_LEN + 1);
     return true;
+}
+
+bool tr_settings_read_local_key(char *out, size_t cap) {
+    if (!out || cap < TR_LOCAL_KEY_HEX_LEN + 1) return false;
+    out[0] = '\0';
+    char path[PATH_MAX];
+    if (!tr_settings_local_key_path(path, sizeof(path))) return false;
+    return read_key_file(path, out);
+}
+
+bool tr_settings_load_or_store_cookie_key(char key_hex[TR_LOCAL_KEY_HEX_LEN + 1]) {
+    if (!tr_settings_is_valid_local_key(key_hex)) return false;
+    char path[PATH_MAX];
+    if (!sibling_path("direct.key", path, sizeof(path))) return false;
+    int lock_fd = tr_settings_lock_acquire(path);
+    if (lock_fd < 0) return false;
+    char current[TR_LOCAL_KEY_HEX_LEN + 1];
+    bool ok = true;
+    if (read_key_file(path, current)) {
+        memcpy(key_hex, current, sizeof(current));
+    } else {
+        char payload[TR_LOCAL_KEY_HEX_LEN + 2];
+        int n = snprintf(payload, sizeof(payload), "%s\n", key_hex);
+        ok = n == TR_LOCAL_KEY_HEX_LEN + 1 &&
+             tr_settings_write_atomic_0600(path, payload, (size_t)n);
+    }
+    tr_settings_lock_release(lock_fd);
+    return ok;
 }
 
 static bool local_key_const_time_eq(const char *a, const char *b) {

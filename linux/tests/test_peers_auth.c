@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 void tr_transfer_clipboard_begin(tr_transfer_t *t) { (void)t; }
@@ -37,13 +38,8 @@ uint64_t tr_host_now_ms(void) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
 }
-int tr_host_generate_direct_token(char *out, size_t cap) {
-    snprintf(out, cap, "A3K9M7");
-    return 0;
-}
-bool tr_host_direct_token_matches(const char *candidate, const char *expected) {
-    return candidate && expected && strcmp(candidate, expected) == 0;
-}
+const char *g_test_boot_root = "";
+#define TEST_TOKEN "0123456789ABCDEFGHJKMNPQRS"
 void tr_host_refresh_idle_inhibit_locked(tr_host_t *host) { (void)host; }
 void tr_host_sync_sleep_inhibit(tr_host_t *host) { (void)host; }
 void tr_host_sync_direct_mdns(tr_host_t *host) { (void)host; }
@@ -233,7 +229,7 @@ int main(void) {
     pthread_mutex_init(&host->direct_ctrl_mu, NULL);
     snprintf(host->local_key, sizeof(host->local_key),
              "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
-    snprintf(host->direct_token, sizeof(host->direct_token), "A3K9M7");
+    snprintf(host->direct_token, sizeof(host->direct_token), TEST_TOKEN);
     host->ts.running = true;
     snprintf(host->ts.url, sizeof(host->ts.url), "https://linux.ts.net:7443");
     host->ts.peers = calloc(601, sizeof(*host->ts.peers));
@@ -280,6 +276,9 @@ int main(void) {
     assert(direct_port > 0);
 
     char req[1024];
+    char cookie[TR_DIRECT_COOKIE_LEN + 1];
+    assert(tr_host_direct_cookie(host, host->direct_token, cookie));
+    assert(strlen(cookie) == TR_DIRECT_COOKIE_LEN && strstr(cookie, TEST_TOKEN) == NULL);
 
     /* 1. Local panel request -> 200 */
     snprintf(req, sizeof(req),
@@ -350,12 +349,12 @@ int main(void) {
     snprintf(req, sizeof(req), "POST /api/unlock HTTP/1.1\r\n"
              "Host: 127.0.0.1:%u\r\nOrigin: https://other.example\r\n"
              "Cookie: tr_auth=%s\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
-             (unsigned)direct_port, host->direct_token);
+             (unsigned)direct_port, cookie);
     assert(send_http(direct_port, req).status == 403);
     snprintf(req, sizeof(req), "POST /api/unlock HTTP/1.1\r\n"
              "Host: 127.0.0.1:%u\r\nOrigin: http://127.0.0.1:%u\r\n"
              "Cookie: tr_auth=%s\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
-             (unsigned)direct_port, (unsigned)direct_port, host->direct_token);
+             (unsigned)direct_port, (unsigned)direct_port, cookie);
     assert(send_http(direct_port, req).status == 200);
 
     /* 3. Direct Network authenticated remote request -> 403 */
@@ -364,7 +363,7 @@ int main(void) {
              "Host: 127.0.0.1:%u\r\n"
              "Cookie: tr_auth=%s\r\n"
              "Connection: close\r\n\r\n",
-             (unsigned)direct_port, host->direct_token);
+             (unsigned)direct_port, cookie);
     r = send_http(direct_port, req);
     assert(r.status == 403);
 
@@ -426,6 +425,101 @@ int main(void) {
              "Connection: close\r\n\r\n"
              "{\"enabled\":false}");
     assert(send_http(main_port, req).status == 403);
+
+    /* The token itself is not a session cookie. */
+    snprintf(req, sizeof(req),
+             "GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nCookie: tr_auth=%s\r\n"
+             "Connection: close\r\n\r\n", (unsigned)direct_port, host->direct_token);
+    assert(send_http(direct_port, req).status == 401);
+
+    /* 7. A local user arriving through the tailnet URL may look but not control */
+    pthread_mutex_lock(&host->mu);
+    snprintf(host->ts.ipv4, sizeof(host->ts.ipv4), "100.64.0.5");
+    pthread_mutex_unlock(&host->mu);
+    static const struct { const char *method, *path; int self, other; } k_self[] = {
+        { "GET", "/api/device", 200, 200 },
+        { "GET", "/api/status", 200, 200 },
+        { "POST", "/api/offer", 403, 400 },
+        { "POST", "/api/unlock", 403, 200 },
+        { "POST", "/api/clipboard", 403, 404 },
+        { "GET", "/api/files/x", 403, 404 },
+        { "POST", "/api/update/install", 403, 409 },
+    };
+    for (size_t i = 0; i < sizeof(k_self) / sizeof(k_self[0]); ++i) {
+        for (int other = 0; other < 2; ++other) {
+            snprintf(req, sizeof(req),
+                     "%s %s HTTP/1.1\r\nHost: linux.ts.net:7443\r\nX-Forwarded-For: %s\r\n"
+                     "Origin: https://linux.ts.net:7443\r\nContent-Length: 2\r\n"
+                     "Connection: close\r\n\r\n{}",
+                     k_self[i].method, k_self[i].path, other ? "100.64.0.99" : "100.64.0.5");
+            int got = send_http(main_port, req).status;
+            if (got != (other ? k_self[i].other : k_self[i].self)) {
+                fprintf(stderr, "self-origin %s %s other=%d got %d\n",
+                        k_self[i].method, k_self[i].path, other, got);
+                abort();
+            }
+        }
+    }
+
+    /* 8. A password is only accepted over an encrypted or local path */
+    tailhttp_req_t unlock_req;
+    memset(&unlock_req, 0, sizeof(unlock_req));
+    unsetenv("TAILREMOTE_ALLOW_PLAINTEXT_UNLOCK");
+    snprintf(unlock_req.peer_ip, sizeof(unlock_req.peer_ip), "192.168.1.20");
+    assert(!tr_host_unlock_transport_ok(host, NULL, &unlock_req, true));
+    assert(tr_host_unlock_transport_ok(host, NULL, &unlock_req, false));
+    snprintf(unlock_req.peer_ip, sizeof(unlock_req.peer_ip), "100.64.0.99");
+    assert(!tr_host_unlock_transport_ok(host, NULL, &unlock_req, true));
+    snprintf(unlock_req.peer_ip, sizeof(unlock_req.peer_ip), "127.0.0.1");
+    assert(tr_host_unlock_transport_ok(host, NULL, &unlock_req, true));
+    snprintf(unlock_req.peer_ip, sizeof(unlock_req.peer_ip), "192.168.1.20");
+    assert(setenv("TAILREMOTE_ALLOW_PLAINTEXT_UNLOCK", "1", 1) == 0);
+    assert(tr_host_unlock_transport_ok(host, NULL, &unlock_req, true));
+    unsetenv("TAILREMOTE_ALLOW_PLAINTEXT_UNLOCK");
+
+    /* 9. Nothing reaches the desktop while a boot-time lock is unconfirmed */
+    char boot_root[640], boot_path[768];
+    snprintf(boot_root, sizeof(boot_root), "%s/boot", dir);
+    assert(mkdir(boot_root, 0700) == 0);
+    snprintf(boot_path, sizeof(boot_path), "%s/etc", boot_root);
+    assert(mkdir(boot_path, 0700) == 0);
+    snprintf(boot_path, sizeof(boot_path), "%s/etc/tailremote", boot_root);
+    assert(mkdir(boot_path, 0700) == 0);
+    snprintf(boot_path, sizeof(boot_path), "%s/etc/tailremote/boot-login.conf", boot_root);
+    FILE *conf = fopen(boot_path, "w");
+    assert(conf != NULL);
+    fprintf(conf, "UID=%u\n", (unsigned)getuid());
+    fclose(conf);
+    g_test_boot_root = boot_root;
+    static const struct { const char *method, *path; int status; } k_boot[] = {
+        { "POST", "/api/offer", 503 },
+        { "POST", "/api/unlock", 503 },
+        { "POST", "/api/clipboard", 503 },
+        { "GET", "/api/files/x", 503 },
+        { "POST", "/api/displays", 503 },
+        { "GET", "/api/device", 200 },
+        { "GET", "/api/status", 200 },
+    };
+    for (size_t i = 0; i < sizeof(k_boot) / sizeof(k_boot[0]); ++i) {
+        snprintf(req, sizeof(req),
+                 "%s %s HTTP/1.1\r\nHost: linux.ts.net:7443\r\nX-Forwarded-For: 100.64.0.99\r\n"
+                 "Origin: https://linux.ts.net:7443\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                 k_boot[i].method, k_boot[i].path);
+        http_reply_t got = send_http(main_port, req);
+        assert(got.status == k_boot[i].status);
+        if (got.status == 503) assert(strstr(got.body, "boot-locking") != NULL);
+    }
+    g_test_boot_root = "";
+    pthread_mutex_lock(&host->mu);
+    host->ts.ipv4[0] = '\0';
+    pthread_mutex_unlock(&host->mu);
+
+    /* 10. Guessing is cut off per source (the wrong cookie above was the first miss) */
+    snprintf(req, sizeof(req),
+             "GET /t/ZZZZZZZZZZZZZZZZZZZZZZZZZZ HTTP/1.1\r\nHost: 127.0.0.1:%u\r\n"
+             "Connection: close\r\n\r\n", (unsigned)direct_port);
+    for (int i = 0; i < 4; ++i) assert(send_http(direct_port, req).status == 302);
+    assert(send_http(direct_port, req).status == 429);
 
     tr_host_peers_stop(host);
     for (size_t i = 0; i < host->ts.peer_count; ++i) {

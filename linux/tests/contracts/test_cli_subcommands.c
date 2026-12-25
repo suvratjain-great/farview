@@ -229,10 +229,10 @@ static void run_cli(const char *bin, const char *const *args,
     if (WIFEXITED(status)) res->exit_code = WEXITSTATUS(status);
 }
 
-static bool is_valid_crockford_6(const char *s) {
+static bool is_valid_generated_token(const char *s) {
     static const char alphabet[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    if (!s || strlen(s) != 6) return false;
-    for (int i = 0; i < 6; ++i) {
+    if (!s || strlen(s) != 26) return false;
+    for (int i = 0; i < 26; ++i) {
         if (!strchr(alphabet, s[i])) return false;
     }
     return true;
@@ -288,7 +288,8 @@ static void test_help_and_unknown(const char *bin) {
     static const char *const k_help_tokens[] = {
         "tailremote start", "tailremote stop", "tailremote status",
         "tailremote direct on", "tailremote direct off", "tailremote direct rotate-token",
-        "tailremote update", "tailremote wake", "tailremote panel", "tailremote up", "SKILL.md"
+        "tailremote update", "tailremote wake", "tailremote panel", "tailremote up", "SKILL.md",
+        "tailremote-boot-login", "NOT encrypted"
     };
     const char *a_help1[] = { "--help", NULL };
     run_cli(bin, a_help1, NULL, &r);
@@ -351,7 +352,7 @@ static void test_direct_offline(const char *bin, const char *settings_path, cons
 
     char tok1[65] = {0};
     assert_settings_0600(settings_path, true, 7544, tok1);
-    CHECK(is_valid_crockford_6(tok1));
+    CHECK(is_valid_generated_token(tok1));
 
     const char *a_tok[] = { "direct", "token", NULL };
     run_cli(bin, a_tok, env, &r);
@@ -377,7 +378,7 @@ static void test_direct_offline(const char *bin, const char *settings_path, cons
     CHECK(r.exit_code == 0);
     char tok2[65] = {0};
     assert_settings_0600(settings_path, true, 7545, tok2);
-    CHECK(is_valid_crockford_6(tok2));
+    CHECK(is_valid_generated_token(tok2));
     CHECK(strcmp(tok2, tok1) != 0);
 
     const char *a_rot_alias[] = { "direct", "rotate", NULL };
@@ -385,7 +386,7 @@ static void test_direct_offline(const char *bin, const char *settings_path, cons
     CHECK(r.exit_code == 0);
     char tok3[65] = {0};
     assert_settings_0600(settings_path, true, 7545, tok3);
-    CHECK(is_valid_crockford_6(tok3));
+    CHECK(is_valid_generated_token(tok3));
     CHECK(strcmp(tok3, tok2) != 0);
 
     const char *a_off[] = { "direct", "off", NULL };
@@ -469,14 +470,14 @@ static void test_direct_live_and_stop_up(const char *bin, const char *settings_p
 
     char tok1[65] = {0};
     assert_settings_0600(settings_path, true, direct_port, tok1);
-    CHECK(is_valid_crockford_6(tok1));
+    CHECK(is_valid_generated_token(tok1));
 
     const char *a_rot[] = { "direct", "rotate-token", NULL };
     run_cli(bin, a_rot, env, &r);
     CHECK(r.exit_code == 0);
     char tok2[65] = {0};
     assert_settings_0600(settings_path, true, direct_port, tok2);
-    CHECK(is_valid_crockford_6(tok2));
+    CHECK(is_valid_generated_token(tok2));
     CHECK(strcmp(tok2, tok1) != 0);
 
     const char *a_off[] = { "direct", "off", NULL };

@@ -281,6 +281,7 @@ void tr_cli_print_direct_urls(uint16_t port, const char *token) {
     if (!token || !token[0]) return;
     char ips[8][64];
     size_t n = tr_tailscale_local_ipv4s(ips, 8);
+    printf("%s\n", TR_DIRECT_PLAINTEXT_WARNING);
     if (n == 0) return;
     printf("URLs:\n");
     for (size_t i = 0; i < n; ++i) {

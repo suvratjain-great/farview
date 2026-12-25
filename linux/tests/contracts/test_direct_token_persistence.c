@@ -78,7 +78,7 @@ static void cleanup_settings_dir(const char *dir, const char *cfg_dir, const cha
     (void)rmdir(dir);
 }
 
-static void test_fresh_normal_mode_persists_token_across_restarts(void) {
+static void test_fresh_normal_mode_leaves_direct_network_off(void) {
     char tmpl[] = "/tmp/tr-direct-tok-XXXXXX";
     char *dir = mkdtemp(tmpl);
     assert(dir != NULL);
@@ -89,6 +89,7 @@ static void test_fresh_normal_mode_persists_token_across_restarts(void) {
     snprintf(settings_path, sizeof(settings_path), "%s/settings.json", cfg_dir);
     assert(setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1) == 0);
 
+    /* Without Tailscale too: nothing is exposed until the person asks. */
     g_tailscale_installed = false;
 
     tr_host_config_t cfg;
@@ -98,37 +99,16 @@ static void test_fresh_normal_mode_persists_token_across_restarts(void) {
 
     tr_host_t *h1 = tr_host_create(&cfg);
     assert(h1 != NULL);
-    char tok1[65];
-    snprintf(tok1, sizeof(tok1), "%s", tr_host_direct_token(h1));
-    assert(tr_host_is_short_direct_token(tok1));
+    assert(tr_host_is_generated_direct_token(tr_host_direct_token(h1)));
+    assert(strlen(tr_host_direct_token(h1)) == TR_DIRECT_TOKEN_LEN);
+    assert(!h1->direct_want_enabled);
     tr_host_destroy(h1);
 
     struct stat st;
-    assert(lstat(settings_path, &st) == 0);
-    assert((st.st_mode & 0777) == 0600);
-
+    assert(lstat(settings_path, &st) != 0);
     tr_direct_settings_t ds;
     tr_settings_load_direct(&ds);
-    assert(ds.has_enabled && ds.enabled);
-    assert(ds.port == TR_DIRECT_DEFAULT_PORT);
-    assert(strcmp(ds.token, tok1) == 0);
-
-    tr_host_t *h2 = tr_host_create(&cfg);
-    assert(h2 != NULL);
-    assert(strcmp(tr_host_direct_token(h2), tok1) == 0);
-    tr_host_destroy(h2);
-
-    /* Ephemeral --direct mode must not overwrite the saved settings.json token. */
-    tr_host_config_t direct_cfg = cfg;
-    direct_cfg.direct_mode = true;
-    tr_host_t *h3 = tr_host_create(&direct_cfg);
-    assert(h3 != NULL);
-    assert(tr_host_is_short_direct_token(tr_host_direct_token(h3)));
-    tr_host_destroy(h3);
-
-    tr_settings_load_direct(&ds);
-    assert(ds.has_enabled && ds.enabled);
-    assert(strcmp(ds.token, tok1) == 0);
+    assert(!tr_settings_resolve_direct_enabled(&ds));
 
     unsetenv("TAILREMOTE_SETTINGS_PATH");
     cleanup_settings_dir(dir, cfg_dir, settings_path);
@@ -159,7 +139,7 @@ static void test_enabled_without_token_preserves_port_and_persists_token(void) {
     assert(h1 != NULL);
     char tok1[65];
     snprintf(tok1, sizeof(tok1), "%s", tr_host_direct_token(h1));
-    assert(tr_host_is_short_direct_token(tok1));
+    assert(tr_host_is_generated_direct_token(tok1));
     tr_host_destroy(h1);
 
     tr_direct_settings_t ds;
@@ -173,6 +153,17 @@ static void test_enabled_without_token_preserves_port_and_persists_token(void) {
     assert(h2 != NULL);
     assert(strcmp(tr_host_direct_token(h2), tok1) == 0);
     tr_host_destroy(h2);
+
+    /* Ephemeral --direct mode must not overwrite the saved token. */
+    tr_host_config_t direct_cfg = cfg;
+    direct_cfg.direct_mode = true;
+    tr_host_t *h3 = tr_host_create(&direct_cfg);
+    assert(h3 != NULL);
+    assert(tr_host_is_generated_direct_token(tr_host_direct_token(h3)));
+    assert(strcmp(tr_host_direct_token(h3), tok1) != 0);
+    tr_host_destroy(h3);
+    tr_settings_load_direct(&ds);
+    assert(strcmp(ds.token, tok1) == 0);
 
     unsetenv("TAILREMOTE_SETTINGS_PATH");
     cleanup_settings_dir(dir, cfg_dir, settings_path);
@@ -199,13 +190,13 @@ static void test_preconfigured_token_and_ephemeral_fresh_setup(void) {
 
     tr_host_t *hd = tr_host_create(&direct_cfg);
     assert(hd != NULL);
-    assert(tr_host_is_short_direct_token(tr_host_direct_token(hd)));
+    assert(tr_host_is_generated_direct_token(tr_host_direct_token(hd)));
     tr_host_destroy(hd);
 
     struct stat st;
     assert(lstat(settings_path, &st) != 0);
 
-    /* Pre-configured token in settings.json must not be overwritten. */
+    /* A short passcode from an older install is removed and Direct Network turned off. */
     tr_direct_settings_t seed;
     memset(&seed, 0, sizeof(seed));
     seed.enabled = true;
@@ -220,21 +211,38 @@ static void test_preconfigured_token_and_ephemeral_fresh_setup(void) {
 
     tr_host_t *hn = tr_host_create(&normal_cfg);
     assert(hn != NULL);
-    assert(strcmp(tr_host_direct_token(hn), "ABCD23") == 0);
+    assert(tr_host_is_generated_direct_token(tr_host_direct_token(hn)));
+    assert(!hn->direct_want_enabled);
     tr_host_destroy(hn);
 
     tr_direct_settings_t loaded;
     tr_settings_load_direct(&loaded);
-    assert(loaded.has_enabled && loaded.enabled);
+    assert(loaded.has_enabled && !loaded.enabled);
     assert(loaded.port == 7446);
-    assert(strcmp(loaded.token, "ABCD23") == 0);
+    assert(tr_host_is_generated_direct_token(loaded.token));
+
+    /* A long custom token is kept as it is. */
+    static const char *const k_long = "my-own-long-random-token-0123456789";
+    seed.enabled = true;
+    snprintf(seed.token, sizeof(seed.token), "%s", k_long);
+    assert(tr_settings_save_direct(&seed));
+    tr_host_t *hk = tr_host_create(&normal_cfg);
+    assert(hk != NULL);
+    assert(strcmp(tr_host_direct_token(hk), k_long) == 0);
+    assert(hk->direct_want_enabled);
+    tr_host_destroy(hk);
+
+    /* A weak --token is refused. */
+    tr_host_config_t weak_cfg = direct_cfg;
+    weak_cfg.direct_token = "K7M2Q9";
+    assert(tr_host_create(&weak_cfg) == NULL);
 
     unsetenv("TAILREMOTE_SETTINGS_PATH");
     cleanup_settings_dir(dir, cfg_dir, settings_path);
 }
 
 int main(void) {
-    test_fresh_normal_mode_persists_token_across_restarts();
+    test_fresh_normal_mode_leaves_direct_network_off();
     test_enabled_without_token_preserves_port_and_persists_token();
     test_preconfigured_token_and_ephemeral_fresh_setup();
     printf("test_direct_token_persistence: PASS\n");

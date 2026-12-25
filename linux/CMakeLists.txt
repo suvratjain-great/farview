@@ -93,6 +93,8 @@ target_compile_options(tailopus PRIVATE
   $<$<AND:$<CONFIG:Release>,$<C_COMPILER_ID:GNU>>:-flto=auto>
 )
 
+find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+
 add_library(tailhttp STATIC
   src/tailhttp/tailhttp.c
   src/tailhttp/tailhttp_request.c
@@ -193,6 +195,8 @@ set(TR_LINUX_SOURCES
   src/tr_drop_target_geometry.c
   src/tr_audio_pipewire.c
   src/tr_omarchy.c
+  src/host/tr_direct_auth.c
+  src/host/tr_boot_lock.c
   src/panel/tr_panel_state.c
   src/panel/tr_panel_peers.c
   src/panel/tr_panel_theme.c
@@ -224,7 +228,7 @@ target_include_directories(tailremote PRIVATE
   "${CMAKE_CURRENT_BINARY_DIR}"
 )
 if(NOT DEFINED TAILREMOTE_VERSION)
-  set(TAILREMOTE_VERSION "2.0.0")
+  set(TAILREMOTE_VERSION "2.5.0")
 endif()
 target_compile_definitions(tailremote PRIVATE
   TAILREMOTE_VERSION="${TAILREMOTE_VERSION}"
@@ -251,6 +255,7 @@ target_link_libraries(tailremote PRIVATE
   tailrtc
   tailopus
   tailhttp
+  OpenSSL::Crypto
   PkgConfig::WAYLAND_CLIENT
   dl
   pthread
@@ -373,6 +378,7 @@ if(BUILD_TESTING)
   add_executable(test_direct_token_persistence
     tests/contracts/test_direct_token_persistence.c
     src/host/tr_host.c
+    src/host/tr_direct_auth.c
     src/tr_settings.c
     src/tr_json.c
   )
@@ -389,7 +395,7 @@ if(BUILD_TESTING)
     -Wall -Wextra -Werror
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
   )
-  target_link_libraries(test_direct_token_persistence PRIVATE tailhttp pthread)
+  target_link_libraries(test_direct_token_persistence PRIVATE tailhttp OpenSSL::Crypto pthread)
   add_test(NAME test_direct_token_persistence COMMAND test_direct_token_persistence)
 
   add_executable(test_cli_subcommands
@@ -609,6 +615,8 @@ if(BUILD_TESTING)
     tests/test_peers_auth.c
     src/host/tr_host_http.c
     src/host/tr_host_peers.c
+    src/host/tr_direct_auth.c
+    src/host/tr_boot_lock.c
     src/mdns/tr_mdns.c
     ${TR_WOL_SOURCES}
     src/util/tr_curl.c
@@ -623,13 +631,27 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/../tailrtc/include"
   )
-  target_compile_definitions(test_peers_auth PRIVATE _GNU_SOURCE)
+  target_compile_definitions(test_peers_auth PRIVATE _GNU_SOURCE
+    TR_BOOT_LOCK_ROOT_VAR=g_test_boot_root)
   target_compile_options(test_peers_auth PRIVATE
     -Wall -Wextra -Werror
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
   )
-  target_link_libraries(test_peers_auth PRIVATE tailhttp dl pthread)
+  target_link_libraries(test_peers_auth PRIVATE tailhttp OpenSSL::Crypto dl pthread)
   add_test(NAME test_peers_auth COMMAND test_peers_auth)
+
+  add_executable(test_direct_auth
+    tests/test_direct_auth.c
+    src/host/tr_direct_auth.c
+    src/host/tr_boot_lock.c
+  )
+  target_include_directories(test_direct_auth PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  )
+  target_compile_definitions(test_direct_auth PRIVATE _GNU_SOURCE)
+  target_compile_options(test_direct_auth PRIVATE -Wall -Wextra -Werror)
+  target_link_libraries(test_direct_auth PRIVATE OpenSSL::Crypto)
+  add_test(NAME test_direct_auth COMMAND test_direct_auth)
 
   add_executable(test_tailhttp_hardening
     tests/test_tailhttp_hardening.c

@@ -7,7 +7,7 @@
 #include "wol/tr_wol.h"
 
 #ifndef TAILREMOTE_VERSION
-#define TAILREMOTE_VERSION "2.0.0"
+#define TAILREMOTE_VERSION "2.5.0"
 #endif
 
 typedef enum {
@@ -64,7 +64,7 @@ typedef struct {
     tr_share_tab_t share_tab;
     bool direct_enabled;
     uint16_t direct_port;
-    char direct_token[64];
+    char direct_token[65];
     char direct_addrs[8][64];
     size_t direct_addr_count;
     size_t direct_addr_index;

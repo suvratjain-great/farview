@@ -449,14 +449,12 @@ static void test_settings_persistence(void) {
     tr_settings_load_direct(&unset_cfg);
     CHECK(!unset_cfg.has_enabled);
     CHECK(!unset_cfg.enabled);
-    CHECK(tr_settings_resolve_direct_enabled(&unset_cfg, false) == true);
-    CHECK(tr_settings_resolve_direct_enabled(&unset_cfg, true) == false);
+    CHECK(tr_settings_resolve_direct_enabled(&unset_cfg) == false);
 
     CHECK(tr_settings_save_share_tab_is_direct(true));
     tr_settings_load_direct(&unset_cfg);
     CHECK(!unset_cfg.has_enabled);
-    CHECK(tr_settings_resolve_direct_enabled(&unset_cfg, false) == true);
-    CHECK(tr_settings_resolve_direct_enabled(&unset_cfg, true) == false);
+    CHECK(tr_settings_resolve_direct_enabled(&unset_cfg) == false);
 
     tr_direct_settings_t ds;
     memset(&ds, 0, sizeof(ds));
@@ -467,8 +465,7 @@ static void test_settings_persistence(void) {
     tr_settings_load_direct(&disabled_cfg);
     CHECK(disabled_cfg.has_enabled);
     CHECK(!disabled_cfg.enabled);
-    CHECK(tr_settings_resolve_direct_enabled(&disabled_cfg, false) == false);
-    CHECK(tr_settings_resolve_direct_enabled(&disabled_cfg, true) == false);
+    CHECK(tr_settings_resolve_direct_enabled(&disabled_cfg) == false);
 
     memset(&ds, 0, sizeof(ds));
     ds.enabled = true;

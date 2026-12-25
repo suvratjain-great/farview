@@ -1,4 +1,5 @@
 #include "tr_panel_state.h"
+#include "host/tr_direct_auth.h"
 #include "host/tr_update.h"
 #include "tr_capture.h"
 #include "tr_json.h"
@@ -41,15 +42,6 @@ static void update_qr_cache(tr_panel_state_t *st) {
     }
 }
 
-static bool is_short_direct_token(const char *tok) {
-    static const char alphabet[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    if (!tok || strlen(tok) != 6) return false;
-    for (int i = 0; i < 6; ++i) {
-        if (!strchr(alphabet, tok[i])) return false;
-    }
-    return true;
-}
-
 void tr_panel_update_direct_url_and_qr(tr_panel_state_t *st) {
     if (st->direct_port == 0) st->direct_port = 7444;
 
@@ -64,7 +56,7 @@ void tr_panel_update_direct_url_and_qr(tr_panel_state_t *st) {
     }
     const char *addr = st->direct_addrs[st->direct_addr_index];
     char qr_target[300];
-    if (is_short_direct_token(st->direct_token)) {
+    if (tr_host_is_generated_direct_token(st->direct_token)) {
         snprintf(st->direct_url, sizeof(st->direct_url), "http://%s:%u/t/%s",
                  addr, (unsigned)st->direct_port, st->direct_token);
         snprintf(qr_target, sizeof(qr_target), "HTTP://%s:%u/T/%s",
@@ -696,13 +688,13 @@ void tr_panel_populate_preview_state(tr_panel_state_t *st) {
         snprintf(st->update_notes, sizeof(st->update_notes),
                  "Native Wayland fractional scaling, PipeWire portal capture, and panel visual polish.");
         snprintf(st->update_release_url, sizeof(st->update_release_url),
-                 "https://github.com/LewisOrton/tailremote/releases/tag/v%s", preview_upd);
+                 "https://updates.example.invalid/v%s", preview_upd);
     }
 
     st->share_tab = TR_TAB_TAILSCALE;
     st->direct_enabled = false;
     st->direct_port = 7444;
-    snprintf(st->direct_token, sizeof(st->direct_token), "a8f3c92e1b4d7065");
+    snprintf(st->direct_token, sizeof(st->direct_token), "A8F3C92E1B4D7065K2M9QRTVWX");
     snprintf(st->direct_addrs[0], sizeof(st->direct_addrs[0]), "192.168.1.42");
     st->direct_addr_count = 1;
     st->direct_addr_index = 0;

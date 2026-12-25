@@ -26,7 +26,7 @@
 #include <unistd.h>
 
 #ifndef TAILREMOTE_VERSION
-#define TAILREMOTE_VERSION "2.0.0"
+#define TAILREMOTE_VERSION "2.5.0"
 #endif
 
 static volatile sig_atomic_t g_stop = 0;
@@ -69,13 +69,14 @@ static void print_help(void) {
         "  tailremote start                   Start tailremote-host.service and wait until ready\n"
         "  tailremote stop                    Stop the running TailRemote host\n"
         "  tailremote status                  Show host status, URL, displays, and diagnostics\n"
-        "  tailremote direct on [--port N]    Enable Direct Network (LAN / VPN) listener\n"
+        "  tailremote direct on [--port N]    Enable Direct Network (LAN / VPN) listener.\n"
+        "                                     Off by default; plain HTTP, NOT encrypted\n"
         "  tailremote direct off              Disable Direct Network listener\n"
         "  tailremote direct rotate-token     Generate a new Direct Network access token\n"
         "  tailremote direct port <N>         Set Direct Network listener port\n"
         "  tailremote direct status           Show Direct Network status and share URLs\n"
         "  tailremote direct token            Print the Direct Network access token\n"
-        "  tailremote update [--check]        Check for updates and install if available\n"
+        "  tailremote update [--check]        Check your own update feed (off unless configured)\n"
         "  tailremote wake <peer|mac> [--broadcast <ip>]\n"
         "                                     Send Wake-on-LAN packet to an offline peer or MAC\n"
         "  tailremote panel [options]         Open the native Wayland / Omarchy Hub UI\n"
@@ -92,11 +93,13 @@ static void print_help(void) {
         "  --https-port <N>                   Tailscale Serve HTTPS port (default: 7443)\n"
         "  --web-dir <DIR>                    Path to web/ static assets\n"
         "  --headless                         Create a headless Hyprland output if no display exists\n"
-        "  --direct                           Direct Network mode (0.0.0.0 + session token auth)\n"
-        "  --token <TOKEN>                    Custom token for --direct mode\n"
+        "  --direct                           Direct Network mode (0.0.0.0 + session token auth,\n"
+        "                                     private/VPN addresses only, NOT encrypted)\n"
+        "  --token <TOKEN>                    Custom token for --direct mode (22-64 characters)\n"
         "  --no-serve                         Do not run 'tailscale serve --bg'\n"
         "  --allow-local                      Allow WebRTC offers from 127.0.0.1 (testing)\n\n"
-        "Troubleshooting & agent guide: https://tailremote.com/SKILL.md\n",
+        "Log in after a reboot (opt-in, locks at once): sudo tailremote-boot-login enable\n\n"
+        "Troubleshooting & agent guide: SKILL.md in the TailRemote source tree\n",
         TAILREMOTE_VERSION);
 }
 
@@ -369,6 +372,7 @@ static int cmd_status(int argc, char **argv) {
     int64_t direct_port = tr_jv_i64(tr_jv_get(direct, "port"), 7444);
     if (direct_enabled) {
         printf("Direct:     enabled (port %lld)\n", (long long)direct_port);
+        printf("            %s\n", TR_DIRECT_PLAINTEXT_WARNING);
     } else {
         printf("Direct:     disabled\n");
     }
@@ -562,6 +566,13 @@ static int cmd_up(int argc, char **argv) {
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
 
+    if (cfg.direct_token && cfg.direct_token[0] &&
+        !tr_host_is_strong_direct_token(cfg.direct_token)) {
+        fprintf(stderr, "--token is too weak: use at least %d random characters, "
+                        "or omit it to have one generated.\n", TR_DIRECT_TOKEN_MIN_CUSTOM);
+        return 1;
+    }
+
     tr_host_t *host = tr_host_create(&cfg);
     if (!host) {
         fprintf(stderr, "Failed to initialize TailRemote host\n");
@@ -580,6 +591,11 @@ static int cmd_up(int argc, char **argv) {
     printf("  Viewer URL: %s\n", tr_host_url(host));
     if (cfg.direct_mode) {
         printf("  Auth Token: %s\n", tr_host_direct_token(host));
+    }
+    tr_direct_settings_t saved_direct;
+    tr_settings_load_direct(&saved_direct);
+    if (cfg.direct_mode || tr_settings_resolve_direct_enabled(&saved_direct)) {
+        printf("  %s\n", TR_DIRECT_PLAINTEXT_WARNING);
     }
     printf("Press Ctrl+C to stop.\n");
     fflush(stdout);

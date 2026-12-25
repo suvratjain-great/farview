@@ -6,9 +6,6 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#ifdef __linux__
-#include <sys/random.h>
-#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -60,116 +57,6 @@ uint64_t tr_host_now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000ULL);
-}
-
-static const char TR_CROCKFORD_ALPHABET[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-#define TR_SHORT_DIRECT_TOKEN_LEN 6
-
-static int read_csprng_bytes(uint8_t *buf, size_t len) {
-    size_t got = 0;
-#ifdef __linux__
-    while (got < len) {
-        ssize_t r = getrandom(buf + got, len - got, 0);
-        if (r > 0) {
-            got += (size_t)r;
-            continue;
-        }
-        if (r < 0 && errno == EINTR) continue;
-        if (r < 0 && errno == ENOSYS) break;
-        return -1;
-    }
-    if (got == len) return 0;
-#endif
-    int fd = open("/dev/urandom", O_RDONLY);
-    if (fd < 0) return -1;
-    while (got < len) {
-        ssize_t r = read(fd, buf + got, len - got);
-        if (r > 0) {
-            got += (size_t)r;
-            continue;
-        }
-        if (r < 0 && errno == EINTR) continue;
-        close(fd);
-        return -1;
-    }
-    close(fd);
-    return 0;
-}
-
-int tr_host_generate_direct_token(char *out, size_t cap) {
-    if (!out || cap < TR_SHORT_DIRECT_TOKEN_LEN + 1) {
-        if (out && cap > 0) memset(out, 0, cap);
-        return -1;
-    }
-    uint8_t raw[TR_SHORT_DIRECT_TOKEN_LEN];
-    if (read_csprng_bytes(raw, sizeof(raw)) != 0) {
-        memset(out, 0, cap);
-        return -1;
-    }
-    for (size_t i = 0; i < TR_SHORT_DIRECT_TOKEN_LEN; ++i) {
-        out[i] = TR_CROCKFORD_ALPHABET[raw[i] & 31];
-    }
-    out[TR_SHORT_DIRECT_TOKEN_LEN] = '\0';
-    return 0;
-}
-
-bool tr_host_is_short_direct_token(const char *token) {
-    if (!token) return false;
-    size_t len = strlen(token);
-    if (len != TR_SHORT_DIRECT_TOKEN_LEN) return false;
-    for (size_t i = 0; i < len; ++i) {
-        if (!strchr(TR_CROCKFORD_ALPHABET, token[i])) return false;
-    }
-    return true;
-}
-
-bool tr_host_direct_token_matches(const char *candidate, const char *expected) {
-    if (!candidate || !expected || !expected[0]) return false;
-    if (!tr_host_is_short_direct_token(expected)) {
-        return tailhttp_const_time_eq(candidate, expected);
-    }
-    char norm[64];
-    size_t n = 0;
-    for (const unsigned char *p = (const unsigned char *)candidate; *p; ++p) {
-        unsigned char c = *p;
-        if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '-') continue;
-        if (c >= 'a' && c <= 'z') c = (unsigned char)(c - 32);
-        if (c == 'O') c = '0';
-        else if (c == 'I' || c == 'L') c = '1';
-        if (n + 1 >= sizeof(norm)) return false;
-        norm[n++] = (char)c;
-    }
-    norm[n] = '\0';
-    return tailhttp_const_time_eq(norm, expected);
-}
-
-void tr_host_format_direct_share_url(const char *ip, uint16_t port, const char *token,
-                                     char *out, size_t cap) {
-    if (!out || cap == 0) return;
-    if (tr_host_is_short_direct_token(token)) {
-        snprintf(out, cap, "http://%s:%u/t/%s", ip, (unsigned)port, token);
-    } else {
-        snprintf(out, cap, "http://%s:%u/?token=%s", ip, (unsigned)port, token);
-    }
-}
-
-bool tr_host_generate_random_hex(char *out, size_t nbytes) {
-    if (!out || nbytes == 0 || nbytes > 32) {
-        if (out) out[0] = '\0';
-        return false;
-    }
-    uint8_t raw[32];
-    if (read_csprng_bytes(raw, nbytes) != 0) {
-        out[0] = '\0';
-        return false;
-    }
-    static const char hex[] = "0123456789abcdef";
-    for (size_t i = 0; i < nbytes; ++i) {
-        out[i * 2]     = hex[raw[i] >> 4];
-        out[i * 2 + 1] = hex[raw[i] & 0xF];
-    }
-    out[nbytes * 2] = '\0';
-    return true;
 }
 
 static bool host_any_session_connected_locked(const tr_host_t *host) {
@@ -402,7 +289,7 @@ static void *reaper_thread_main(void *arg) {
                 ? ""
                 : (tr_update_platform_key()
                        ? "Could not open a terminal on the host."
-                       : "Automatic updates are not available on this system. Download the latest release from GitHub.");
+                       : "Automatic updates are not available. Install the new package by hand.");
             pthread_mutex_lock(&host->mu);
             host->update_launching = false;
             snprintf(host->update_error, sizeof(host->update_error), "%s", err);
@@ -436,10 +323,25 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
     host->device_type = detect_device_type();
 
     host->direct_port = TR_DIRECT_DEFAULT_PORT;
+    if (cfg->direct_token && cfg->direct_token[0] &&
+        !tr_host_is_strong_direct_token(cfg->direct_token)) {
+        fprintf(stderr, "Refusing a weak --token: use at least %d characters (A-Z, a-z, 0-9, - or _).\n",
+                TR_DIRECT_TOKEN_MIN_CUSTOM);
+        free(host);
+        return NULL;
+    }
     if (!cfg->direct_mode) {
         tr_direct_settings_t ds;
         tr_settings_load_direct(&ds);
-        host->direct_want_enabled = tr_settings_resolve_direct_enabled(&ds, tr_tailscale_is_installed());
+        if (tr_direct_settings_retire_weak_token(&ds)) {
+            fprintf(stderr, "Direct Network: the old short passcode was removed and Direct Network "
+                            "turned off. Enable it again with `tailremote direct on`.\n");
+            if (tr_host_generate_direct_token(ds.token, sizeof(ds.token)) != 0 ||
+                !tr_settings_save_direct(&ds)) {
+                memset(ds.token, 0, sizeof(ds.token));
+            }
+        }
+        host->direct_want_enabled = tr_settings_resolve_direct_enabled(&ds);
         if (tr_settings_is_valid_direct_port((int)ds.port, cfg->port)) {
             host->direct_port = ds.port;
         }
@@ -575,8 +477,13 @@ int tr_host_start(tr_host_t *host) {
         host->reaper_started = true;
     }
 
+    /* The notification is visible on screen and kept in history: no token. */
     char note[384];
-    snprintf(note, sizeof(note), "Listening at %s", host->url);
+    if (host->cfg.direct_mode) {
+        snprintf(note, sizeof(note), "Direct Network on port %u (unencrypted)", (unsigned)bound_port);
+    } else {
+        snprintf(note, sizeof(note), "Listening at %s", host->url);
+    }
     tr_omarchy_notify("TailRemote ready", note);
     return 0;
 }
@@ -714,6 +621,9 @@ void tr_host_sync_direct_mdns(tr_host_t *host) {
     snprintf(hostname, sizeof(hostname), "%s", host->hostname);
     pthread_mutex_unlock(&host->mu);
 
+    /* Advertising on the LAN is part of LAN mode: nothing is sent unless the
+     * user turned Direct Network on. */
+    if (!direct_active) ts_active = false;
     if (ts_active && !tr_tailscale_serve_is_active(ts_port)) {
         ts_active = false;
         ts_url[0] = '\0';

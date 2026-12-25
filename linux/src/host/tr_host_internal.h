@@ -23,7 +23,6 @@
 
 #define TR_MAX_SESSIONS              8
 #define TR_MAX_DISPLAYS              16
-#define TR_MAX_AUTH_TRACK            64
 
 typedef struct {
     bool active;
@@ -33,12 +32,6 @@ typedef struct {
     bool invalidated;
     bool replaced;
 } pending_offer_t;
-
-typedef struct {
-    char ip[64];
-    int fails;
-    uint64_t window_start_ms;
-} auth_fail_entry_t;
 
 typedef struct tr_session {
     struct tr_focus_worker *focus;
@@ -110,14 +103,15 @@ struct tr_host {
     struct tr_host_lock *lock_watch;
     bool session_locked;
     bool can_unlock;
-    unsigned unlock_failures;
-    uint64_t unlock_window_ms;
+    tr_unlock_throttle_t unlock_throttle;
     bool unlock_busy;
     tr_host_config_t cfg;
     char web_dir[PATH_MAX];
     char hostname[128];
     const char *device_type;
     char direct_token[65];
+    uint8_t cookie_key[TR_DIRECT_COOKIE_KEY_BYTES];
+    bool cookie_key_ready;
     char local_key[65];
     bool local_key_written;
     char url[320];
@@ -156,7 +150,7 @@ struct tr_host {
     uint64_t next_pending_offer_id;
     pending_offer_t pending_offers_list[TR_MAX_SESSIONS];
     tr_session_t *sessions[TR_MAX_SESSIONS];
-    auth_fail_entry_t auth_fails[TR_MAX_AUTH_TRACK];
+    tr_auth_limiter_t auth;
     char last_session_error[256];
 
     pthread_t reaper_thread;
@@ -169,12 +163,6 @@ struct tr_host {
 
 /* tr_host.c */
 uint64_t tr_host_now_ms(void);
-bool tr_host_generate_random_hex(char *out, size_t nbytes);
-int tr_host_generate_direct_token(char *out, size_t cap);
-bool tr_host_is_short_direct_token(const char *token);
-bool tr_host_direct_token_matches(const char *candidate, const char *expected);
-void tr_host_format_direct_share_url(const char *ip, uint16_t port, const char *token,
-                                     char *out, size_t cap);
 bool tr_host_refresh_tailscale_state(tr_host_t *host, bool force_query);
 void tr_host_refresh_idle_inhibit_locked(tr_host_t *host);
 void tr_host_sync_sleep_inhibit(tr_host_t *host);
@@ -184,6 +172,11 @@ bool tr_host_update_idle_state_locked(tr_host_t *host);
 void tr_host_reap_stale_sessions(tr_host_t *host);
 
 /* tr_host_http.c */
+/* Session cookie value for the current token; false if it cannot be derived. */
+bool tr_host_direct_cookie(tr_host_t *host, const char *token, char out[TR_DIRECT_COOKIE_LEN + 1]);
+/* Whether a password sent on this request travels encrypted. */
+bool tr_host_unlock_transport_ok(tr_host_t *host, const tailhttp_conn_t *conn,
+                                 const tailhttp_req_t *req, bool is_direct_req);
 void tr_host_get_caller_ip(const tr_host_t *host, const tailhttp_req_t *req, bool is_direct_req,
                            char *out, size_t cap);
 bool tr_host_is_local_request(const tr_host_t *host, const tailhttp_req_t *req, bool is_direct_req);

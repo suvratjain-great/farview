@@ -282,6 +282,7 @@ static void action_toggle_direct(tr_wl_panel_t *p) {
     }
     tr_panel_invalidate_refresh(p);
     tr_panel_update_direct_url_and_qr(&p->state);
+    if (next) tr_panel_show_toast(p, "Direct Network is NOT encrypted (plain HTTP)", 4000);
     tr_panel_relayout(p);
 }
 
