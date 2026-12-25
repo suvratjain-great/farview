@@ -12,7 +12,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     const uint8_t which = data[0];
     ++data;
     --size;
-    switch (which % 6) {
+    switch (which % 7) {
     case 0: {
         net::RequestHead h;
         if (net::decodeRequestHead(data, size, h)) {
@@ -47,6 +47,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         net::Reader r(data, size);
         net::RtcStats s;
         net::readStats(r, s);
+        break;
+    }
+    case 5: {
+        std::string token;
+        if (policy::readTokenBody({reinterpret_cast<const char*>(data), size}, token) && token.size() > 512)
+            std::abort();
         break;
     }
     default: {

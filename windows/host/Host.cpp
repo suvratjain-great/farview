@@ -106,6 +106,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         }
     } localKeyCleanup{persistLocalKey, state.localKey, localKeyOverride};
     state.web = std::move(web);
+    state.enforceAccessPolicy = !test || (options && options->enforceAccessPolicy);
     state.directCfg = test ? DirectConfig{} : loadDirectConfig();
     if (!test && state.directCfg.enabled && state.directCfg.token.empty()) {
         state.directCfg.token = generateDirectToken();

@@ -237,6 +237,18 @@ static void testPolicy() {
           !thisMachineMayUse("POST", "/api/control-state") && !thisMachineMayUse("POST", "/app.js"));
 }
 
+static void testTokenBody() {
+    std::string token;
+    CHECK(policy::readTokenBody(R"({"token":"ABC-123"})", token) && token == "ABC-123");
+    CHECK(policy::readTokenBody(" {\r\n \"token\" :\t\"x y\" } \n", token) && token == "x y");
+    CHECK(policy::readTokenBody(R"({"token":""})", token) && token.empty());
+    for (const char* bad : {"", "{", "{}", "[]", R"({"token":1})", R"({"token":"a","x":1})", R"({"token":"a"}x)",
+                            R"({"token":"a\"b"})", R"({"token":"a\u0041"})", R"({"Token":"a"})", "{\"token\":\"a\x01\"}"})
+        CHECK(!policy::readTokenBody(bad, token));
+    CHECK(!policy::readTokenBody("{\"token\":\"" + std::string(600, 'a') + "\"}", token));
+    CHECK(!policy::readTokenBody(std::string(2000, ' '), token));
+}
+
 static void testToken() {
     policy::TokenFacts good;
     good.queried = true;
@@ -299,6 +311,7 @@ int main() {
     testDataChannel();
     testRate();
     testPolicy();
+    testTokenBody();
     testToken();
     testGarbage();
     std::puts("net wire and host policy tests passed");

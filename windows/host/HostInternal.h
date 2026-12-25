@@ -47,6 +47,10 @@ struct HostState {
     std::optional<std::chrono::steady_clock::time_point> idleSince;
     std::function<bool(const Req&)> local;
     std::function<bool(int, int)> tailscaleProxyVerifier;
+    // Restrict what this machine's own user may ask for (net/HostPolicy.h).
+    bool enforceAccessPolicy = false;
+    // Whether an address is this machine's; empty asks Windows.
+    std::function<bool(std::string_view)> ownAddress;
     std::function<std::vector<Display>()> available;
 
     explicit HostState(std::wstring transferDir = {}) : transfer(std::move(transferDir)) {}

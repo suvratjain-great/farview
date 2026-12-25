@@ -10,6 +10,8 @@ struct HostTestOptions {
     std::wstring transferDirectory;
     std::wstring localKeyPath;
     std::function<void(int)> listening;
+    // Apply the access policy of an installed host (net/HostPolicy.h).
+    bool enforceAccessPolicy = false;
 };
 bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow = nullptr, const char* testOutput = nullptr,
            const HostTestOptions* options = nullptr, std::string* errOut = nullptr);
