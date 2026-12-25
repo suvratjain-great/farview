@@ -250,6 +250,13 @@ if(FARVIEW_HTTP_TESTS)
   target_include_directories(rtc-proxy-host PRIVATE host)
   target_link_libraries(rtc-proxy-host PRIVATE netsandbox host)
   add_dependencies(rtc-proxy-host FarviewNet)
+
+  # Transfer throughput through both processes and in one (tests/transfer_bench.py).
+  add_executable(transfer-bench-host tests/transfer_bench_host.cpp host/net/HttpFront.cpp
+    ../tests/windows/sandbox_advisory.cpp Packaging/Icon.rc)
+  target_include_directories(transfer-bench-host PRIVATE host tests)
+  target_link_libraries(transfer-bench-host PRIVATE netsandbox host)
+  add_dependencies(transfer-bench-host FarviewNet)
 endif()
 
 option(FARVIEW_BUILD_TESTS "Build Windows unit tests" OFF)
@@ -310,6 +317,10 @@ if(FARVIEW_BUILD_TESTS)
   add_executable(test_net_wire tests/test_net_wire.cpp)
   target_include_directories(test_net_wire PRIVATE host)
   add_test(NAME test_net_wire COMMAND test_net_wire)
+
+  add_executable(test_body_flow tests/test_body_flow.cpp)
+  target_include_directories(test_body_flow PRIVATE host)
+  add_test(NAME test_body_flow COMMAND test_body_flow)
 
   add_executable(test_direct_network tests/test_direct_network.cpp)
   target_link_libraries(test_direct_network PRIVATE host tailrtc)
