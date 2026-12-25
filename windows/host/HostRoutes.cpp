@@ -1,4 +1,5 @@
 #include "HostInternal.h"
+#include "updater/Updater.h"
 #include "DisplayModes.h"
 #include "media/DesktopSync.h"
 #include "Service.h"
@@ -141,30 +142,6 @@ void replyEmpty(Res& res, int status) {
     res.status = status;
     res.set_content("{}", "application/json");
 }
-void writeUpdateStatus(MutJsonVal out, const updater::RemoteSnapshot& s) {
-    out.set("current", s.current);
-    const char* stateStr = "idle";
-    switch (s.phase) {
-    case updater::RemotePhase::Idle:        stateStr = "idle"; break;
-    case updater::RemotePhase::Available:   stateStr = "available"; break;
-    case updater::RemotePhase::Downloading: stateStr = "downloading"; break;
-    case updater::RemotePhase::Verifying:   stateStr = "verifying"; break;
-    case updater::RemotePhase::Installing:  stateStr = "installing"; break;
-    case updater::RemotePhase::Error:       stateStr = "error"; break;
-    }
-    out.set("state", stateStr);
-    if (s.phase == updater::RemotePhase::Downloading) {
-        out.set("progress", std::clamp(s.progress, 0.0, 1.0));
-    }
-    if (s.phase == updater::RemotePhase::Error && !s.error.empty()) {
-        out.set("error", s.error);
-    }
-    if (s.phase != updater::RemotePhase::Idle && !s.available.empty()) {
-        out.set("available", s.available);
-        if (!s.notes.empty()) out.set("notes", s.notes);
-    }
-}
-
 void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
     auto& test = state.test;
     auto& physicalModes = state.physicalModes;
@@ -175,7 +152,6 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
     auto& net = state.net;
     auto& rtc = state.rtc;
     auto& transfer = state.transfer;
-    auto& updaterMgr = state.updaterMgr;
     auto& sessions = state.sessions;
     auto& directCfg = state.directCfg;
     auto& directError = state.directError;
@@ -225,8 +201,6 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         const auto localLans = wol::activeLanInterfaces();
         const auto cachedPeers =
             (!isDirect && !localLans.empty()) ? wol::loadCachedPeers() : decltype(wol::loadCachedPeers()){};
-        const std::string skippedVer = hostLocal ? skippedUpdateVersion() : std::string{};
-        const auto updateSnap = updaterMgr.snapshot();
 
         std::string netAuthority;
         std::string netError;
@@ -340,7 +314,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
             if (childExit.hasExitCode) payload.set("lastServiceChildExitCode", static_cast<uint64_t>(childExit.exitCode));
             if (!childExit.at.empty()) payload.set("lastServiceChildExitAt", childExit.at);
         }
-        writeUpdateStatus(payload.addObj("update"), updateSnap);
+        payload.set("version", updater::currentVersion());
         writeDirectStatus(payload.addObj("direct"), directCfgSnap, directErrSnap, hostLocal);
         writeLanList(payload.addArr("lan"), localLans);
         if (!cachedPeers.empty()) {
@@ -387,13 +361,9 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 }
             }
         }
-        if (hostLocal) {
-            payload.set("skippedUpdateVersion", skippedVer);
-        }
         return doc;
     };
     srv.Get("/api/status", [&, buildStatusDoc](const Req& r, Res& res){
-        if (!test) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
         auto doc = buildStatusDoc(r);
         reply(res, doc);
     });
@@ -461,44 +431,6 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         auto out = MutJsonDoc::object();
         out.root().set("ok", true).set("mac", *mac).set("via", deviceName()).set("relayed", false);
         reply(res, out);
-    });
-    srv.Post("/api/update/check", [&, isDirect](const Req& r, Res& res) {
-        if (isDirect || !local(r)) return replyError(res, "Local access required.", 403);
-        bool manual = true;
-        if (!r.body.empty()) {
-            auto bodyDoc = JsonDoc::parse(r.body);
-            if (bodyDoc.root().isObject()) manual = bodyDoc.root().boolean("manual", true);
-        }
-        auto check = updaterMgr.checkNow(resolvedLanguage(), manual, skippedUpdateVersion());
-        auto doc = MutJsonDoc::object();
-        doc.root().set("ok", check.ok)
-                  .set("updateAvailable", check.updateAvailable)
-                  .set("currentVersion", check.currentVersion)
-                  .set("error", check.error);
-        writeUpdateStatus(doc.root().addObj("update"), updaterMgr.snapshot());
-        reply(res, doc);
-    });
-    srv.Post("/api/update/install", [&, isDirect](const Req& r, Res& res) {
-        const bool hostLocal = !isDirect && local(r);
-        bool relaunchPanel = false;
-        unsigned long panelPid = 0;
-        std::string manualLang;
-        if (hostLocal && !r.body.empty()) {
-            auto bodyDoc = JsonDoc::parse(r.body);
-            auto body = bodyDoc.root();
-            if (body.isObject()) {
-                relaunchPanel = body.boolean("relaunchPanel", false);
-                int64_t pidVal = body.i64("panelPid", 0);
-                if (pidVal > 0) panelPid = static_cast<unsigned long>(pidVal);
-                if (body.boolean("manual", false)) manualLang = resolvedLanguage();
-            }
-        }
-        if (!updaterMgr.installAvailable(relaunchPanel, panelPid, manualLang)) {
-            return replyError(res, "No update available.", 409);
-        }
-        auto doc = MutJsonDoc::object();
-        writeUpdateStatus(doc.root().addObj("update"), updaterMgr.snapshot());
-        reply(res, doc);
     });
     auto displayModeRoute = [&, ownerOf](const Req& r, Res& res) {
         if (!physicalModes) return replyError(res, "Physical display modes unavailable", 404);

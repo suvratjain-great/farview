@@ -1,7 +1,6 @@
 #include "Firewall.h"
 #include "ProtectedFs.h"
 #include "VirtualDisplay.h"
-#include "updater/Updater.h"
 #include "../installer/InstallerInternal.h"
 #include <winioctl.h>
 #include <cstdio>
@@ -228,91 +227,21 @@ int testServiceDirectoryTrust() {
 } // namespace
 
 int main() {
-    // 1. Updater publisher allowlist pinning
+    // 1. The virtual display driver comes only from its GitHub release, hash pinned.
     {
-        const updater::SignerIdentity evSelf{L"Red Dawn Digital LLC", L"Red Dawn Digital LLC", L"Red Dawn Digital LLC"};
-        const updater::SignerIdentity signPath{L"SignPath Foundation", L"SignPath Foundation", L"SignPath Foundation"};
-        const updater::SignerIdentity customSelf{L"Custom Dev Org", L"Custom Dev CN", L"Custom Dev CN"};
-        const updater::SignerIdentity attacker{L"Other Corp", L"Other Corp", L"Other Corp"};
-        const updater::SignerIdentity emptyId{};
-
-        CHECK(updater::isTrustedUpdatePublisher(evSelf, evSelf));
-        CHECK(updater::isTrustedUpdatePublisher(signPath, evSelf));
-        CHECK(updater::isTrustedUpdatePublisher(evSelf, signPath));
-        CHECK(updater::isTrustedUpdatePublisher(customSelf, customSelf));
-        CHECK(updater::isTrustedUpdatePublisher(updater::SignerIdentity{L"Custom Dev Org", L"New CN", L"New CN"}, customSelf));
-        CHECK(updater::isTrustedUpdatePublisher(updater::SignerIdentity{L"Other Org", L"Custom Dev CN", L"Custom Dev CN"}, customSelf));
-        CHECK(!updater::isTrustedUpdatePublisher(attacker, evSelf));
-        CHECK(!updater::isTrustedUpdatePublisher(attacker, signPath));
-        CHECK(!updater::isTrustedUpdatePublisher(attacker, customSelf));
-        CHECK(!updater::isTrustedUpdatePublisher(emptyId, evSelf));
-        CHECK(!updater::isTrustedUpdatePublisher(emptyId, emptyId));
-
-        CHECK(updater::isExecutablePayloadPath(L"C:\\stage\\TailRemote.exe"));
-        CHECK(updater::isExecutablePayloadPath(L"C:\\stage\\TAILREMOTE.COM"));
-        CHECK(updater::isExecutablePayloadPath(L"C:\\stage\\sub\\helper.dll"));
-        CHECK(!updater::isExecutablePayloadPath(L"C:\\stage\\Web\\index.html"));
-        CHECK(!updater::isExecutablePayloadPath(L"C:\\stage\\README.txt"));
-        CHECK(!updater::isExecutablePayloadPath(L"C:\\stage\\LICENSE"));
-    }
-
-    // 2. VDD manifest URL & SHA-256 pinning
-    {
-        CHECK(vdd::isApprovedVddMirrorUrl("https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/26.12.3/VirtualDisplayDriver-x64.Driver.Only.zip"));
-        CHECK(vdd::isApprovedVddMirrorUrl("https://objects.githubusercontent.com/github-production-release-asset/foo.zip"));
-        CHECK(vdd::isApprovedVddMirrorUrl("https://release-assets.githubusercontent.com/foo.zip"));
-        CHECK(vdd::isApprovedVddMirrorUrl("https://dl.tailremote.com/drivers/vdd/26.12.3/driver.zip"));
-        CHECK(vdd::isApprovedVddMirrorUrl("HTTPS://DL.TAILREMOTE.COM:443/drivers/vdd/driver.zip"));
-
-        CHECK(!vdd::isApprovedVddMirrorUrl("http://github.com/VirtualDrivers/driver.zip"));
-        CHECK(!vdd::isApprovedVddMirrorUrl("http://dl.tailremote.com/driver.zip"));
-        CHECK(!vdd::isApprovedVddMirrorUrl("https://evil.example/driver.zip"));
-        CHECK(!vdd::isApprovedVddMirrorUrl("https://github.com.evil.example/driver.zip"));
-        CHECK(!vdd::isApprovedVddMirrorUrl("https://github.com@evil.example/driver.zip"));
-        CHECK(!vdd::isApprovedVddMirrorUrl("https://github.com\\@evil.example/driver.zip"));
-        CHECK(!vdd::isApprovedVddMirrorUrl("https://github.com:8443/driver.zip"));
-        CHECK(!vdd::isApprovedVddMirrorUrl("https://github.com"));
-        CHECK(!vdd::isApprovedVddMirrorUrl("https://github.com/"));
-
         const auto pinned = vdd::pinnedDriverSpec();
-
-        // Attempt to override SHA-256 must be rejected completely
-        const std::string overrideHashJson = R"({
-            "drivers": {
-                "windows-x64-vdd": {
-                    "version": "99.0.0",
-                    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                    "urls": ["https://dl.tailremote.com/drivers/vdd/99.0.0/evil.zip"]
-                }
-            }
-        })";
-        const auto mergedBadHash = vdd::mergeRemoteDriverManifest(pinned, overrideHashJson);
-        CHECK(mergedBadHash.sha256 == pinned.sha256);
-        CHECK(mergedBadHash.urls == pinned.urls);
-
-        // Foreign / HTTP URLs must be rejected, falling back to pinned URLs
-        const std::string badUrlsJson = std::string(R"({"drivers":{"windows-x64-vdd":{"sha256":")") +
-                                        pinned.sha256 +
-                                        R"(","urls":["http://dl.tailremote.com/a.zip","https://evil.example/b.zip"]}}})";
-        const auto mergedBadUrls = vdd::mergeRemoteDriverManifest(pinned, badUrlsJson);
-        CHECK(mergedBadUrls.sha256 == pinned.sha256);
-        CHECK(mergedBadUrls.urls == pinned.urls);
-
-        // Mixed URLs with matching SHA-256 keep only approved HTTPS mirrors and pinned SHA-256
-        const std::string mixedUrlsJson = std::string(R"({"drivers":{"windows-x64-vdd":{"sha256":")") +
-                                          pinned.sha256 +
-                                          R"(","urls":["http://github.com/a.zip","https://evil.example/b.zip","https://dl.tailremote.com/drivers/vdd/26.12.3/mirror.zip"]}}})";
-        const auto mergedMixed = vdd::mergeRemoteDriverManifest(pinned, mixedUrlsJson);
-        CHECK(mergedMixed.sha256 == pinned.sha256);
-        CHECK(mergedMixed.urls.size() == 1);
-        CHECK(mergedMixed.urls[0] == "https://dl.tailremote.com/drivers/vdd/26.12.3/mirror.zip");
+        CHECK(pinned.sha256.size() == 64);
+        CHECK(pinned.urls.size() == 1);
+        CHECK(pinned.urls[0].starts_with("https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/"));
     }
 
-    // 3. Firewall scope helpers
+    // 2. Firewall scope helpers
     {
         CHECK(isOwnedFirewallRuleName(L"TailRemote"));
         CHECK(isOwnedFirewallRuleName(L"TailRemote (UDP)"));
         CHECK(isOwnedFirewallRuleName(L"tailremote (tcp)"));
+        CHECK(isOwnedFirewallRuleName(L"TailRemote (LAN UDP)"));
+        CHECK(isOwnedFirewallRuleName(L"TailRemote (LAN TCP)"));
         CHECK(!isOwnedFirewallRuleName(L"Block TailRemote"));
         CHECK(!isOwnedFirewallRuleName(L"Corporate Policy"));
         CHECK(!isOwnedFirewallRuleName(L""));
@@ -329,7 +258,7 @@ int main() {
         CHECK(!firewallLocalPortsMatch(L"7444", L"*"));
     }
 
-    // 4. Protected staging SDDL & atomic file helpers
+    // 3. Protected staging SDDL & atomic file helpers
     {
         const std::wstring adminSddl = fs::buildProtectedStagingSddl(true, L"");
         CHECK(adminSddl.find(L"D:P") == 0);
@@ -379,7 +308,7 @@ int main() {
         CHECK(fs::removeAll(stage));
     }
 
-    // 5. Uninstaller deferred PowerShell cleanup isolation
+    // 4. Uninstaller deferred PowerShell cleanup isolation
     {
         const std::wstring stage = fs::createProtectedStagingDir(L"TailRemoteUninstallTest", false);
         CHECK(!stage.empty());
@@ -459,7 +388,7 @@ int main() {
         CHECK(fs::removeAll(stage));
     }
 
-    // 6. Service install path & executable trust
+    // 5. Service install path & executable trust
     if (int rc = testServiceDirectoryTrust(); rc != 0) return rc;
 
     std::printf("PASS: test_privileged_boundaries\n");

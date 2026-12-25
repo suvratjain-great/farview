@@ -9,11 +9,9 @@
 #include "SettingsStore.h"
 #include "Tailnet.h"
 #include "transfer/Transfer.h"
-#include "updater/Updater.h"
 #include "VirtualDisplay.h"
 #include "WinFs.h"
 #include <windows.h>
-#include "HttpClient.h"
 #include <objbase.h>
 #include <shellapi.h>
 #include <roapi.h>
@@ -54,14 +52,6 @@ std::vector<DWORD> quitClosedPanelPids;
 std::mutex startupWarningMutex;
 std::wstring startupWarningText;
 
-struct TrayUpdateState {
-    std::string state;
-    std::string available;
-};
-
-std::mutex trayUpdateMutex;
-TrayUpdateState trayUpdateState;
-
 uint16_t trayApiPort() {
     static const uint16_t cached = []() -> uint16_t {
         wchar_t buf[16]{};
@@ -76,72 +66,6 @@ uint16_t trayApiPort() {
         return 17581;
     }();
     return cached;
-}
-
-bool fetchTrayUpdateState(TrayUpdateState& out) {
-    const uint16_t port = trayApiPort();
-    std::wstring headers = L"Origin: http://127.0.0.1:" + std::to_wstring(port) + L"\r\n";
-    if (const std::string localKey = tv::settings::readLocalKey(); !localKey.empty()) {
-        headers += tv::settings::kLocalKeyHeaderW;
-        headers += L": ";
-        headers += tv::i18n::toWide(localKey);
-        headers += L"\r\n";
-    }
-    tv::http::RequestOptions opts;
-    opts.method = L"GET";
-    opts.path = L"/api/status";
-    opts.headers = headers.c_str();
-    opts.maxBytes = 256 * 1024;
-    opts.shouldCancel = [] { return quitting.load(); };
-    auto resp = tv::http::requestDirect(L"127.0.0.1", port, opts, 500, 500, 500, 1000);
-    if (!resp.transportOk || resp.truncated || resp.status != 200) return false;
-    auto doc = tv::JsonDoc::parse(resp.body);
-    if (!doc) return false;
-    auto u = doc.root()["update"];
-    if (!u.isObject()) return false;
-    out.state = u.str("state", "idle");
-    out.available = u.str("available");
-    return true;
-}
-
-void sleepInterruptible(DWORD ms) {
-    if (stopEvent) {
-        WaitForSingleObject(stopEvent, ms);
-        return;
-    }
-    const ULONGLONG deadline = GetTickCount64() + ms;
-    while (!quitting && GetTickCount64() < deadline) {
-        Sleep(100);
-    }
-}
-
-void pollUpdateStateLoop() {
-    sleepInterruptible(2000);
-    while (!quitting) {
-        TrayUpdateState next;
-        bool inFlight = false;
-        if (fetchTrayUpdateState(next)) {
-            inFlight = (next.state == "downloading" ||
-                        next.state == "verifying" ||
-                        next.state == "installing");
-            std::lock_guard lock(trayUpdateMutex);
-            trayUpdateState = std::move(next);
-        }
-        sleepInterruptible(inFlight ? 2000 : 15000);
-    }
-}
-
-std::wstring trayUpdateLabel(std::string_view lang, const TrayUpdateState& u) {
-    if (u.state == "downloading") return tv::i18n::tr(lang, tv::i18n::Key::UpdateDownloading);
-    if (u.state == "verifying") return tv::i18n::tr(lang, tv::i18n::Key::UpdateVerifying);
-    if (u.state == "installing") return tv::i18n::tr(lang, tv::i18n::Key::UpdateInstalling);
-    if (!u.available.empty()) {
-        return tv::i18n::format(
-            tv::i18n::tr(lang, tv::i18n::Key::TrayUpdateAvailableFmt),
-            L"{version}",
-            tv::i18n::toWide(u.available));
-    }
-    return {};
 }
 
 bool isMutexPresent(const wchar_t* name) {
@@ -384,29 +308,14 @@ LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
     if (msg == tray && l == WM_LBUTTONUP) { panel(); return 0; }
     if (msg == tray && l == WM_RBUTTONUP) {
         auto lang = tv::resolvedLanguage();
-        TrayUpdateState cachedUpdate;
-        {
-            std::lock_guard lock(trayUpdateMutex);
-            cachedUpdate = trayUpdateState;
-        }
-        std::wstring updateLabel = trayUpdateLabel(lang, cachedUpdate);
         HMENU menu = CreatePopupMenu();
         AppendMenuW(menu, MF_STRING, 1, tv::i18n::tr(lang, tv::i18n::Key::TrayOpen).c_str());
-        if (!updateLabel.empty()) {
-            AppendMenuW(menu, MF_STRING, 3, updateLabel.c_str());
-        }
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, 2, tv::i18n::tr(lang, tv::i18n::Key::TrayQuit).c_str());
         POINT pt{}; GetCursorPos(&pt); SetForegroundWindow(window);
         auto choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, window, nullptr);
         DestroyMenu(menu);
         if (choice == 1) panel();
-        if (choice == 3) {
-            const bool inFlight = cachedUpdate.state == "downloading" ||
-                                  cachedUpdate.state == "verifying" ||
-                                  cachedUpdate.state == "installing";
-            panel(inFlight ? nullptr : L"--check-updates");
-        }
         if (choice == 2 && IsWindow(window)) {
             {
                 std::lock_guard lock(panelLaunchMutex);
@@ -445,12 +354,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
             if (wargc >= 2 && std::wstring_view(wargv[1]) == L"--panel") {
                 LocalFree(wargv);
                 return tv::runPanel(instance, args ? args : L"", show);
-            }
-            if (wargc >= 2 && std::wstring_view(wargv[1]) == L"--apply-update") {
-                std::vector<std::wstring> uargs;
-                for (int i = 1; i < wargc; ++i) uargs.emplace_back(wargv[i]);
-                LocalFree(wargv);
-                return tv::updater::runApplyUpdate(uargs);
             }
             if (wargc >= 2 && std::wstring_view(wargv[1]) == L"--install-vdd") {
                 std::vector<std::wstring> vargs;
@@ -539,7 +442,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     int result = 0;
     std::thread host;
     std::thread bridge;
-    std::thread updatePoller(pollUpdateStateLoop);
     if (serviceMode) bridge = std::thread(tv::runWgcTrayBridgeServer, std::cref(quitting));
     if (!serviceMode) {
         host = std::thread([&]{
@@ -592,7 +494,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     if (stopEvent) SetEvent(stopEvent);
     if (serviceStartup.joinable()) serviceStartup.join();
     finishClosingPanelForQuit();
-    if (updatePoller.joinable()) updatePoller.join();
     if (bridge.joinable()) bridge.join();
     if (host.joinable()) host.join();
     {

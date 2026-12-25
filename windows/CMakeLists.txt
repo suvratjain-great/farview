@@ -150,7 +150,6 @@ add_library(host STATIC
   host/WakeOnLAN.cpp
   host/I18n.cpp
   host/updater/Updater.cpp
-  host/updater/UpdaterApply.cpp
   host/VirtualDisplay.cpp
   host/VirtualDisplayPackage.cpp
 )

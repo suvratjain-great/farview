@@ -31,9 +31,8 @@ void replyError(Res& res, std::string_view msg, int status) {
 JsonDoc parseBody(const std::string& text) {
     return JsonDoc::parse(text);
 }
-void registerPeersRoute(http::Server& server, HostState& state, std::function<void()> onLocalRequest) {
-    server.Get("/api/peers", [&state, onLocalRequest = std::move(onLocalRequest)](const Req& r, Res& res) {
-        if (onLocalRequest && state.local && state.local(r)) onLocalRequest();
+void registerPeersRoute(http::Server& server, HostState& state) {
+    server.Get("/api/peers", [&state](const Req& r, Res& res) {
         std::vector<TailnetPeer> peers;
         bool online = false;
         {
@@ -135,7 +134,6 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     auto& authFailures = state.authFailures;
     auto& rtc = state.rtc;
     auto& transfer = state.transfer;
-    auto& updaterMgr = state.updaterMgr;
     auto& sessions = state.sessions;
     auto& restorePending = state.restorePending;
     auto& idleSince = state.idleSince;
@@ -244,51 +242,6 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                constantTimeEqual(r.get_header_value(settings::kLocalKeyHeader), state.localKey);
     };
     registerTailnetAuth(server, state);
-    updaterMgr.setOnStateChanged([&](const updater::RemoteSnapshot& snap) {
-        if (quitting) return;
-        uint8_t stateCode = 0;
-        switch (snap.phase) {
-        case updater::RemotePhase::Idle:        stateCode = 0; break;
-        case updater::RemotePhase::Available:   stateCode = 2; break;
-        case updater::RemotePhase::Downloading: stateCode = 3; break;
-        case updater::RemotePhase::Verifying:   stateCode = 4; break;
-        case updater::RemotePhase::Installing:  stateCode = 5; break;
-        case updater::RemotePhase::Error:       stateCode = 6; break;
-        }
-        uint8_t progressPct = 255u;
-        if (std::isfinite(snap.progress)) {
-            const double clamped = std::max(0.0, std::min(1.0, snap.progress));
-            progressPct = static_cast<uint8_t>(std::lround(clamped * 100.0));
-        }
-        const std::string_view avail = (snap.phase != updater::RemotePhase::Idle) ? std::string_view(snap.available) : std::string_view{};
-        const std::string_view err = (snap.phase == updater::RemotePhase::Error) ? std::string_view(snap.error) : std::string_view{};
-        const std::string_view notes = (snap.phase != updater::RemotePhase::Idle) ? std::string_view(snap.notes) : std::string_view{};
-        const uint16_t availLen = static_cast<uint16_t>(std::min<size_t>(avail.size(), 0xFFFFu));
-        const uint16_t errLen = static_cast<uint16_t>(std::min<size_t>(err.size(), 0xFFFFu));
-        const uint16_t notesLen = static_cast<uint16_t>(std::min<size_t>(notes.size(), 0xFFFFu));
-        std::vector<uint8_t> frame;
-        frame.reserve(9u + availLen + errLen + notesLen);
-        frame.push_back(0x16u);
-        frame.push_back(stateCode);
-        frame.push_back(progressPct);
-        frame.push_back(static_cast<uint8_t>(availLen & 0xFFu));
-        frame.push_back(static_cast<uint8_t>((availLen >> 8) & 0xFFu));
-        frame.insert(frame.end(), avail.data(), avail.data() + availLen);
-        frame.push_back(static_cast<uint8_t>(errLen & 0xFFu));
-        frame.push_back(static_cast<uint8_t>((errLen >> 8) & 0xFFu));
-        frame.insert(frame.end(), err.data(), err.data() + errLen);
-        frame.push_back(static_cast<uint8_t>(notesLen & 0xFFu));
-        frame.push_back(static_cast<uint8_t>((notesLen >> 8) & 0xFFu));
-        frame.insert(frame.end(), notes.data(), notes.data() + notesLen);
-        std::vector<std::shared_ptr<Session>> targets;
-        {
-            std::lock_guard lock(mutex);
-            targets.reserve(sessions.size());
-            for (const auto& [k, active] : sessions) targets.push_back(active.session);
-        }
-        for (const auto& s : targets) s->sendBinary(frame);
-    });
-
     auto stopDirectServer = [&] {
         std::lock_guard dlock(directServerMutex);
         directMdns.stop();
@@ -408,9 +361,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     };
 
     registerCommonRoutes(server, false, state);
-    registerPeersRoute(server, state, [&] {
-        if (!test) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
-    });
+    registerPeersRoute(server, state);
     server.Post("/api/settings", [&](const Req& r,Res& res){
         if (!state.local(r) || test) return replyError(res, "Local settings required", 403);
         auto bodyDoc = parseBody(r.body);
@@ -542,7 +493,6 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 powerActive = hasSessions;
                 if (powerActive) {
                     transfer.syncSequence();
-                    if (!test) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
                 }
                 SetThreadExecutionState(powerActive
                     ? (ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED)
@@ -570,9 +520,6 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 HRESULT hrCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
                 rtc.ensureHevcSupported();
                 if (SUCCEEDED(hrCom)) CoUninitialize();
-            }
-            if (!test && (ticks == 50 || ticks % 108000 == 0)) {
-                updaterMgr.checkAsync(resolvedLanguage(), skippedUpdateVersion());
             }
             if (hasSessions && ticks % 2 == 0) {
                 if (auto event = transfer.pollClipboard()) {
@@ -602,7 +549,6 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     maintenance.request_stop();
     maintenance.join();
     directMdns.stop();
-    updaterMgr.setOnStateChanged(nullptr);
     sessions.clear();
     if (state.physicalModes) restoreModes();
     return true;

@@ -15,7 +15,7 @@ std::wstring copiedPeerDns;
 bool keyboardFocus = false;
 float tabAnim = 0;
 HWND tooltipHwnd = nullptr;
-bool startupShowVddGuide = false, startupManualCheck = false, startupSilentCheck = false;
+bool startupShowVddGuide = false;
 std::string appliedLanguage;
 std::optional<QrCode> directQr;
 std::wstring directQrText;
@@ -48,7 +48,7 @@ static std::vector<int> focusOrder() {
     std::vector<int> order{TabTailscale, TabDirect, WinMinBtn, WinCloseBtn, Copy, TsOpenConsole, TsGetTailscale,
                            TsCopyAiBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirAddrCombo, DirCopyBtn, DirResetBtn};
     for (int id = FirstPeer; id < int(controls.size()); ++id) order.push_back(id);
-    order.insert(order.end(), {FooterVersion, RemoteUnlock, Login});
+    order.insert(order.end(), {RemoteUnlock, Login});
     return order;
 }
 
@@ -89,18 +89,9 @@ static void syncPeerNameTooltip(int idx) {
     }
 }
 
+// A relayed connection is a Tailscale matter, so point at Tailscale's own notes.
 void openTroubleshootingDocs() {
-    const wchar_t *path = L"/docs#troubleshooting";
-    if (model.language == "zh-Hans") path = L"/zh/docs#troubleshooting";
-    else if (model.language == "zh-Hant") path = L"/zh-tw/docs#troubleshooting";
-    else if (model.language == "ja") path = L"/ja/docs#troubleshooting";
-    else if (model.language == "ko") path = L"/ko/docs#troubleshooting";
-    else if (model.language == "de") path = L"/de/docs#troubleshooting";
-    else if (model.language == "fr") path = L"/fr/docs#troubleshooting";
-    else if (model.language == "es") path = L"/es/docs#troubleshooting";
-    else if (model.language == "pt") path = L"/pt/docs#troubleshooting";
-    std::wstring url = std::wstring(L"https://tailremote.com") + path;
-    openUrl(url);
+    openUrl(L"https://tailscale.com/docs/reference/connection-types");
 }
 
 static int hitControl(POINT pt) {
@@ -131,7 +122,7 @@ static LRESULT onCreate(HWND w) {
     DwmExtendFrameIntoClientArea(w, &margins);
     tooltipHwnd = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP,
                                   0, 0, 0, 0, w, nullptr, GetModuleHandleW(nullptr), nullptr);
-    for (int id : {int(RemoteUnlock), int(DirPortPill), int(DirResetBtn), int(FooterVersion), int(kPeerNameTooltipId)}) {
+    for (int id : {int(RemoteUnlock), int(DirPortPill), int(DirResetBtn), int(kPeerNameTooltipId)}) {
         TOOLINFOW tool{sizeof tool};
         tool.uFlags = TTF_SUBCLASS;
         tool.hwnd = w;
@@ -145,8 +136,7 @@ static LRESULT onCreate(HWND w) {
     render(true);
     SetTimer(w, 1, 2000, nullptr);
     SetTimer(w, 3, 8000, nullptr);
-    SetTimer(w, 5, (startupManualCheck || startupSilentCheck || startupShowVddGuide) ? 600 : 5000, nullptr);
-    SetTimer(w, 6, 24u * 60u * 60u * 1000u, nullptr);
+    if (startupShowVddGuide) SetTimer(w, 5, 600, nullptr);
     refresh();
     beginDiscovery();
     return 0;
@@ -286,7 +276,6 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     case WM_SETFOCUS:
-        startUpdateCheck(false);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     case WM_KILLFOCUS:
@@ -444,11 +433,7 @@ using namespace panel_ui;
 
 namespace tv {
 int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
-    if (argStr.find(L"--check-updates-silent") != std::wstring_view::npos)
-        startupSilentCheck = true;
-    else if (argStr.find(L"--check-updates") != std::wstring_view::npos)
-        startupManualCheck = true;
-    else if (argStr.find(L"--show-vdd-guide") != std::wstring_view::npos)
+    if (argStr.find(L"--show-vdd-guide") != std::wstring_view::npos)
         startupShowVddGuide = true;
 
     std::wstring mutexName = panel::isIsolated()
@@ -462,10 +447,6 @@ int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
             if (auto existing = FindWindowW(mainClass, nullptr)) {
                 ShowWindow(existing, IsIconic(existing) ? SW_RESTORE : SW_SHOW);
                 SetForegroundWindow(existing);
-                if (startupManualCheck)
-                    PostMessageW(existing, triggerManualUpdateCheck, 0, 0);
-                else if (startupSilentCheck)
-                    PostMessageW(existing, triggerSilentUpdateCheck, 0, 0);
             }
         }
         CloseHandle(mutex);
