@@ -27,6 +27,7 @@
   "conn.authPlaceholder": "Code d’accès",
   "conn.connect": "Se connecter",
   "conn.badToken": "Jeton incorrect.",
+  "conn.unencrypted": "Cette connexion n’est pas chiffrée. Utilisez-la uniquement sur un réseau de confiance.",
   "conn.switchDirection": "Déconnecter et basculer",
   "conn.cancel": "Annuler",
   "conn.reconnect": "Se reconnecter",

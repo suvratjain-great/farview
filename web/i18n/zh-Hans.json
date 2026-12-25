@@ -27,6 +27,7 @@
   "conn.authPlaceholder": "访问码",
   "conn.connect": "连接",
   "conn.badToken": "访问口令不正确。",
+  "conn.unencrypted": "此连接未加密。请仅在受信任的网络中使用。",
   "conn.switchDirection": "断开并切换控制",
   "conn.cancel": "取消",
   "conn.reconnect": "重新连接",
