@@ -1,5 +1,6 @@
 #include "Firewall.h"
 #include "ProtectedFs.h"
+#include "SettingsStore.h"
 #include "VirtualDisplay.h"
 #include "../installer/InstallerInternal.h"
 #include <winioctl.h>
@@ -226,7 +227,33 @@ int testServiceDirectoryTrust() {
 
 } // namespace
 
+// A hard link planted where a secret belongs must not get its target's security rewritten.
+int testPlantedHardLink() {
+    const std::wstring scratch = fs::join(fs::tempDirectory(), L"tv-planted-" + fs::randomHexNonce(8));
+    CHECK(CreateDirectoryW(scratch.c_str(), nullptr) != FALSE);
+    const std::wstring target = fs::join(scratch, L"target.txt");
+    const std::wstring dir = fs::join(scratch, L"data");
+    CHECK(CreateDirectoryW(dir.c_str(), nullptr) != FALSE);
+    const std::wstring keyPath = fs::join(dir, L"local.key");
+    HANDLE f = CreateFileW(target.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(f != INVALID_HANDLE_VALUE);
+    DWORD written = 0;
+    CHECK(WriteFile(f, "keep", 4, &written, nullptr) && written == 4);
+    CloseHandle(f);
+    CHECK(CreateHardLinkW(keyPath.c_str(), target.c_str(), nullptr) != FALSE);
+
+    const bool refreshed = settings::refreshLocalKeyAcl(keyPath);
+    // Elevated, the planted name is renamed aside; otherwise the whole refresh is refused.
+    if (refreshed) CHECK(GetFileAttributesW(keyPath.c_str()) == INVALID_FILE_ATTRIBUTES);
+    else CHECK(GetFileAttributesW(keyPath.c_str()) != INVALID_FILE_ATTRIBUTES);
+    CHECK(fs::exists(target));
+    std::printf("planted hard link: %s\n", refreshed ? "moved aside" : "refused");
+    fs::removeAll(scratch);
+    return 0;
+}
+
 int main() {
+    if (int rc = testPlantedHardLink(); rc != 0) return rc;
     // 1. The virtual display driver comes only from its GitHub release, hash pinned.
     {
         const auto pinned = vdd::pinnedDriverSpec();

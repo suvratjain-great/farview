@@ -100,20 +100,33 @@ std::vector<BYTE> savedServiceUserSid() {
     return sid;
 }
 
+bool isTrustedSid(PSID sid, const std::vector<BYTE>& authorizedUserSid) {
+    if (!sid || !IsValidSid(sid)) return false;
+    if (IsWellKnownSid(sid, WinLocalSystemSid) || IsWellKnownSid(sid, WinBuiltinAdministratorsSid)) {
+        return true;
+    }
+    if (!authorizedUserSid.empty() && EqualSid(sid, const_cast<BYTE*>(authorizedUserSid.data()))) {
+        return true;
+    }
+    return false;
+}
+
 std::vector<BYTE> settingsAclUserSid(const std::wstring& path) {
     HANDLE file = CreateFileW(path.c_str(), READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                               nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (file == INVALID_HANDLE_VALUE) return {};
     BY_HANDLE_FILE_INFORMATION info{};
+    PSID owner = nullptr;
     PACL dacl = nullptr;
     PSECURITY_DESCRIPTOR sd = nullptr;
     const bool valid = GetFileInformationByHandle(file, &info) &&
         !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
-        GetSecurityInfo(file, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
-                        nullptr, nullptr, &dacl, nullptr, &sd) == ERROR_SUCCESS;
+        GetSecurityInfo(file, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                        &owner, nullptr, &dacl, nullptr, &sd) == ERROR_SUCCESS;
     CloseHandle(file);
     struct SdGuard { PSECURITY_DESCRIPTOR p; ~SdGuard() { if (p) LocalFree(p); } } guard{sd};
-    if (!valid || !dacl) return {};
+    // Whoever created this decides its grants until SYSTEM or an administrator has taken it over.
+    if (!valid || !dacl || !isTrustedSid(owner, {})) return {};
     constexpr DWORD modify = FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE;
     for (DWORD i = 0; i < dacl->AceCount; ++i) {
         void* entry = nullptr;
@@ -184,17 +197,6 @@ std::wstring buildPrivateSddl(bool isDirectory, const std::vector<BYTE>& userSid
 bool isPathReparsePoint(const std::wstring& path) {
     const DWORD attrs = GetFileAttributesW(path.c_str());
     return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-}
-
-bool isTrustedSid(PSID sid, const std::vector<BYTE>& authorizedUserSid) {
-    if (!sid || !IsValidSid(sid)) return false;
-    if (IsWellKnownSid(sid, WinLocalSystemSid) || IsWellKnownSid(sid, WinBuiltinAdministratorsSid)) {
-        return true;
-    }
-    if (!authorizedUserSid.empty() && EqualSid(sid, const_cast<BYTE*>(authorizedUserSid.data()))) {
-        return true;
-    }
-    return false;
 }
 
 bool verifyHandleSecurity(HANDLE handle, const std::vector<BYTE>& authorizedUserSid, bool checkRead = false) {
@@ -269,6 +271,10 @@ bool securePathHandle(const std::wstring& path, bool isDirectory, bool checkRead
     if (actualDir != isDirectory) {
         return false;
     }
+    // A second name means this is also some other file, whose security must not be rewritten.
+    if (!isDirectory && info.nNumberOfLinks > 1) {
+        return false;
+    }
 
     const auto userSidBytes = userOverride ? *userOverride : authorizedUserSidBytes();
     if (!canModify) {
@@ -331,8 +337,45 @@ bool createPrivateDirectory(const std::wstring& dir) {
     return CreateDirectoryW(dir.c_str(), &sa) || GetLastError() == ERROR_ALREADY_EXISTS;
 }
 
+bool isExpectedOwner(PSID owner) {
+    return isTrustedSid(owner, authorizedUserSidBytes()) || isTrustedSid(owner, savedServiceUserSid()) ||
+           isTrustedSid(owner, interactiveUserSid());
+}
+
+// Any local user can create ProgramData\TailRemote before we do. An elevated process takes over
+// what it finds there, so a file some other user left, or a hard link to a file elsewhere, is
+// renamed out of the way first instead of being adopted. False if that could not be settled.
+bool setAsidePlantedFile(const std::wstring& path) {
+    bool planted = false;
+    {
+        HANDLE h = CreateFileW(path.c_str(), READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (h == INVALID_HANDLE_VALUE) {
+            if (GetLastError() != ERROR_ACCESS_DENIED) return false;
+            planted = true;
+        } else {
+            struct HandleGuard { HANDLE h; ~HandleGuard() { CloseHandle(h); } } guard{h};
+            BY_HANDLE_FILE_INFORMATION info{};
+            PSID owner = nullptr;
+            PSECURITY_DESCRIPTOR sd = nullptr;
+            if (!GetFileInformationByHandle(h, &info) ||
+                GetSecurityInfo(h, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
+                                &owner, nullptr, nullptr, nullptr, &sd) != ERROR_SUCCESS) return false;
+            struct SdGuard { PSECURITY_DESCRIPTOR p; ~SdGuard() { if (p) LocalFree(p); } } sdGuard{sd};
+            planted = info.nNumberOfLinks > 1 || !isExpectedOwner(owner);
+        }
+    }
+    if (!planted) return true;
+    const std::wstring aside = path + L".untrusted";
+    return MoveFileExW(path.c_str(), aside.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE;
+}
+
 bool ensurePrivateMachineDirAcl(const std::wstring& dir, const std::wstring& filePath, bool checkRead = false) {
     if (!securePathHandle(dir, true, checkRead)) {
+        return false;
+    }
+    if (!filePath.empty() && GetFileAttributesW(filePath.c_str()) != INVALID_FILE_ATTRIBUTES &&
+        (isRunningAsSystem() || isRunningAsAdmins()) && !setAsidePlantedFile(filePath)) {
         return false;
     }
     if (!filePath.empty() && GetFileAttributesW(filePath.c_str()) != INVALID_FILE_ATTRIBUTES) {
