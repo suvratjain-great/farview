@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstdlib>
 #include <thread>
 
 namespace tv::http {
@@ -528,6 +529,14 @@ void Server::listen_after_bind() {
             break;
         }
         if (listener == INVALID_SOCKET || workers.size() >= 64) { closesocket(s); continue; }
+        if (acceptFilter) {
+            char from[NI_MAXHOST];
+            if (getnameinfo(reinterpret_cast<const sockaddr*>(&addr), len, from, sizeof(from), nullptr, 0,
+                            NI_NUMERICHOST) || !acceptFilter(from)) {
+                closesocket(s);
+                continue;
+            }
+        }
         BOOL nodelay = TRUE;
         (void)setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof(nodelay));
         DWORD ms = 30000;

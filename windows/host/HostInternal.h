@@ -1,4 +1,5 @@
 #pragma once
+#include "AuthRateLimiter.h"
 #include "DirectNetwork.h"
 #include "rtc/Session.h"
 #include "Tailnet.h"
@@ -22,12 +23,6 @@ using Req = http::Request;
 using Res = http::Response;
 struct Active { std::string owner, clientId; std::vector<std::string> hostIPs; bool direct = false; std::shared_ptr<Session> session; };
 using SessionMap = tv::FlatMap<std::string, Active>;
-struct AuthFailures {
-    tv::FlatMap<std::string, std::vector<std::chrono::steady_clock::time_point>> byPeer;
-    void clear() {
-        byPeer.clear();
-    }
-};
 struct HostState {
     bool test = false;
     bool physicalModes = false;
@@ -45,7 +40,7 @@ struct HostState {
     std::string lastSessionErrorCode;
     uint64_t lastSessionErrorAtMs = 0;
     std::string lastVddInstallError;
-    AuthFailures authFailures;
+    tv::AuthRateLimiter authFailures;
     Rtc rtc;
     Transfer transfer;
     updater::RemoteManager updaterMgr;

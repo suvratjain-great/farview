@@ -71,6 +71,8 @@ public:
     void Post(std::string path, Handler h) { routes.push_back({"POST", std::move(path), std::move(h), {}}); }
     void Post(std::string path, StreamHandler h) { routes.push_back({"POST", std::move(path), {}, std::move(h)}); }
     void set_pre_routing_handler(PreRoute h) { pre = std::move(h); }
+    // Connections from addresses the filter refuses are closed unread.
+    void set_accept_filter(std::function<bool(std::string_view)> f) { acceptFilter = std::move(f); }
     void mount(const std::wstring& path);
     int bind_to_any_port(const char* address) { return bind(address, 0); }
     bool bind_to_port(const char* address, int port) { return bind(address, port) > 0; }
@@ -84,6 +86,7 @@ private:
     std::wstring root;
     std::vector<Route> routes;
     PreRoute pre;
+    std::function<bool(std::string_view)> acceptFilter;
     bool wsaOk_ = false;
     SOCKET listener = INVALID_SOCKET;
     std::atomic<bool> stopping_{false};
