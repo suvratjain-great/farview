@@ -1,0 +1,537 @@
+#!/usr/bin/env bash
+# Log one user in automatically at boot and lock the session at once, so that a
+# rebooted machine can be unlocked from the TailRemote viewer.
+#
+# Every path fails safe: if the lock cannot be confirmed the session is ended,
+# and if the guard cannot be started the auto-login is removed before the display
+# manager reads it.
+
+set -u -o pipefail
+
+# TAILREMOTE_BOOT_ROOT redirects every system path, for tests.
+R="${TAILREMOTE_BOOT_ROOT:-}"
+SELF="$R/usr/lib/tailremote/tailremote-boot-login"
+ETC="$R/etc/tailremote"
+CONF="$ETC/boot-login.conf"
+RUN="$R/run/tailremote"
+DONE="$RUN/boot-login.done"
+UNIT_DIR="$R/etc/systemd/system"
+WATCHDOG=tailremote-boot-watchdog.service
+DROPIN=50-tailremote-boot-login.conf
+STAMP=tailremote-boot-lock.ok
+BEGIN="# BEGIN tailremote-boot-login"
+END="# END tailremote-boot-login"
+SDDM_OURS="$R/etc/sddm.conf.d/zz-tailremote-autologin.conf"
+GDM_FILES=("$R/etc/gdm3/custom.conf" "$R/etc/gdm3/daemon.conf" "$R/etc/gdm/custom.conf")
+GREETD_FILE="$R/etc/greetd/config.toml"
+
+say() { printf '%s\n' "$*"; }
+log() { printf 'tailremote-boot-login: %s\n' "$*" >&2; }
+die() { log "$*"; exit 1; }
+
+usage() {
+    cat <<'EOF'
+Usage: tailremote-boot-login enable [--user NAME] [--session NAME] [--dm gdm|sddm|greetd]
+       tailremote-boot-login disable
+       tailremote-boot-login status
+
+Logs NAME in automatically when the machine boots and locks the screen at once.
+The TailRemote viewer then shows the lock screen; your password completes the
+login. Supported: GDM, SDDM and greetd with GNOME (GDM only), KDE Plasma, or a
+wlroots compositor such as Sway or Hyprland (needs swaylock). Wayland only.
+
+What you give up:
+  * Full-disk encryption still asks for its passphrase at the machine (unless a
+    TPM unlocks it). Nothing here can type it for you.
+  * The session starts before anyone has typed a password. It is locked within
+    seconds, but someone at the machine during those seconds can use it.
+  * The login keyring / KWallet is not unlocked by an automatic login. Apps may
+    ask for the password again, or lack saved secrets until you give it.
+  * The one-tap unlock form in the viewer exists for GNOME. On KDE and wlroots
+    you type the password into the lock screen shown in the viewer.
+EOF
+}
+
+require_root() {
+    [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "run this with sudo"
+}
+
+conf_get() {
+    [ -f "$CONF" ] || return 1
+    sed -n "s/^$1=//p" "$CONF" | head -n 1
+}
+
+valid_name() { [[ "$1" =~ ^[a-z_][a-z0-9_.-]*$ ]]; }
+
+passwd_entry() { getent passwd "$1"; }
+
+# ---------------------------------------------------------------- prerequisites
+
+kde_password_required() { # $1 = home directory
+    local rc="$R$1/.config/kscreenlockerrc"
+    [ -f "$rc" ] || return 0
+    ! awk '/^\[/{d = ($0 == "[Daemon]")} d && /^RequirePassword[ \t]*=[ \t]*false/{found = 1}
+           END{exit !found}' "$rc"
+}
+
+# Prints why the screen of user $1 could not be relied on to lock with method $2.
+lock_problem() {
+    local user="$1" method="$2" entry uid home state
+    entry="$(passwd_entry "$user")" || { say "user $user does not exist"; return; }
+    uid="$(cut -d: -f3 <<<"$entry")"
+    home="$(cut -d: -f6 <<<"$entry")"
+    [ "$uid" -ge 1000 ] 2>/dev/null || { say "$user is a system account or root"; return; }
+    state="$(passwd -S "$user" 2>/dev/null | awk '{print $2}')"
+    case "$state" in
+        P|PS) ;;
+        *) say "$user has no usable password, so a lock screen would protect nothing"; return ;;
+    esac
+    local tool
+    for tool in loginctl systemctl runuser busctl timeout; do
+        command -v "$tool" >/dev/null 2>&1 || { say "$tool is not installed"; return; }
+    done
+    case "$method" in
+        gnome)
+            command -v gnome-shell >/dev/null 2>&1 || { say "GNOME Shell is not installed"; return; }
+            if [ "$(runuser -u "$user" -- gsettings get org.gnome.desktop.lockdown disable-lock-screen 2>/dev/null)" = true ]; then
+                say "GNOME's lock screen is disabled (org.gnome.desktop.lockdown disable-lock-screen)"
+            fi
+            ;;
+        kde)
+            local found="" p
+            for p in "$R"/usr/lib/*/libexec/kscreenlocker_greet "$R"/usr/lib/kscreenlocker_greet \
+                     "$R"/usr/libexec/kscreenlocker_greet; do
+                [ -x "$p" ] && found=1
+            done
+            [ -n "$found" ] || { say "KDE's screen locker (kscreenlocker) is not installed"; return; }
+            kde_password_required "$home" ||
+                say "KDE is set to unlock without a password (kscreenlockerrc RequirePassword=false)"
+            ;;
+        wlroots)
+            command -v swaylock >/dev/null 2>&1 || { say "swaylock is not installed"; return; }
+            command -v systemd-run >/dev/null 2>&1 || { say "systemd-run is not installed"; return; }
+            [ -f "$R/etc/pam.d/swaylock" ] || [ -f "$R/usr/lib/pam.d/swaylock" ] ||
+                say "swaylock has no PAM configuration, so it could not be unlocked"
+            ;;
+        *) say "no way to lock this desktop is known" ;;
+    esac
+}
+
+method_for() { # session name or command
+    case "${1,,}" in
+        *xorg*|*x11*) return 1 ;;
+        *plasma*) say kde ;;
+        *gnome*|ubuntu|ubuntu.desktop|ubuntu-wayland*) say gnome ;;
+        *sway*|*hyprland*|*river*|*wayfire*|*labwc*|*niri*) say wlroots ;;
+        *) return 1 ;;
+    esac
+}
+
+session_file() { # $1 = session name, with or without .desktop
+    local f="$R/usr/share/wayland-sessions/${1%.desktop}.desktop"
+    [ -f "$f" ] && say "$f"
+}
+
+# ------------------------------------------------------- display-manager files
+
+strip_block() { # $1 = file
+    [ -f "$1" ] && sed -i "/^$BEGIN\$/,/^$END\$/d" "$1"
+    return 0
+}
+
+remove_autologin() {
+    local f ok=0
+    for f in "${GDM_FILES[@]}" "$GREETD_FILE"; do
+        strip_block "$f" || ok=1
+    done
+    rm -f "$SDDM_OURS" || ok=1
+    return $ok
+}
+
+gdm_file() {
+    local f
+    for f in "${GDM_FILES[@]}"; do
+        [ -f "$f" ] && { say "$f"; return 0; }
+    done
+    return 1
+}
+
+# Existing auto-login settings of the administrator are never overridden.
+existing_autologin() { # $1 = dm
+    local f
+    case "$1" in
+        gdm)
+            f="$(gdm_file)" || return 1
+            grep -Eiq '^[[:space:]]*(Automatic|Timed)Login(Enable)?[[:space:]]*=' "$f" ;;
+        sddm)
+            for f in "$R/etc/sddm.conf" "$R"/etc/sddm.conf.d/*.conf "$R"/usr/lib/sddm/sddm.conf.d/*.conf; do
+                [ -f "$f" ] || continue
+                awk '/^\[/{a = ($0 == "[Autologin]")} a && /^[ \t]*User[ \t]*=[ \t]*[^ \t]/{found = 1}
+                     END{exit !found}' "$f" && return 0
+                # /etc/sddm.conf overrides conf.d, even with an empty value.
+                [ "$f" = "$R/etc/sddm.conf" ] && grep -q '^\[Autologin\]' "$f" && return 0
+            done
+            return 1 ;;
+        greetd)
+            grep -Eq '^[[:space:]]*\[initial_session\]' "$GREETD_FILE" 2>/dev/null ;;
+    esac
+}
+
+write_autologin() { # dm user session-or-command
+    local f tmp
+    case "$1" in
+        gdm)
+            f="$(gdm_file)" || return 1
+            tmp="$(mktemp)" || return 1
+            awk -v b="$BEGIN" -v e="$END" -v u="$2" '
+                function block(header) {
+                    print b; if (header) print "[daemon]"
+                    print "AutomaticLoginEnable=true"; print "AutomaticLogin=" u; print e
+                }
+                { print }
+                !done && /^[ \t]*\[daemon\][ \t]*$/ { block(0); done = 1 }
+                END { if (!done) block(1) }' "$f" >"$tmp" && cat "$tmp" >"$f"
+            local rc=$?
+            rm -f "$tmp"
+            return $rc ;;
+        sddm)
+            mkdir -p "$(dirname "$SDDM_OURS")" &&
+            printf '[Autologin]\nUser=%s\nSession=%s\nRelogin=false\n' "$2" "${3%.desktop}.desktop" >"$SDDM_OURS" &&
+            chmod 644 "$SDDM_OURS" ;;
+        greetd)
+            printf '%s\n[initial_session]\ncommand = "%s"\nuser = "%s"\n%s\n' \
+                "$BEGIN" "$3" "$2" "$END" >>"$GREETD_FILE" ;;
+    esac
+}
+
+# What the unit does if preflight fails for any reason, including a missing
+# script: take the auto-login away so the greeter asks for a password. Plain
+# commands only: systemd would expand $ and % in this line.
+fallback_command() {
+    local f out="/bin/rm -f $SDDM_OURS"
+    for f in "${GDM_FILES[@]}" "$GREETD_FILE"; do
+        out="$out && { [ ! -f $f ] || /bin/sed -i \"/^$BEGIN/,/^$END/d\" $f; }"
+    done
+    say "$out && /bin/mkdir -p $RUN && /bin/touch $DONE"
+}
+
+write_units() { # dm unit
+    mkdir -p "$UNIT_DIR/$2.d" || return 1
+    cat >"$UNIT_DIR/$WATCHDOG" <<EOF
+[Unit]
+Description=TailRemote: lock the session opened by automatic login
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=$SELF watchdog
+Restart=on-failure
+RestartSec=1
+EOF
+    cat >"$UNIT_DIR/$2.d/$DROPIN" <<EOF
+[Service]
+ExecStartPre=+/bin/sh -c '$SELF preflight || { $(fallback_command); }'
+EOF
+}
+
+remove_units() {
+    rm -f "$UNIT_DIR/$WATCHDOG" "$UNIT_DIR"/*.service.d/"$DROPIN"
+    local d
+    for d in "$UNIT_DIR"/*.service.d; do
+        [ -d "$d" ] && rmdir "$d" 2>/dev/null
+    done
+    return 0
+}
+
+# ------------------------------------------------------------------- commands
+
+cmd_disable() {
+    require_root
+    # The auto-login goes first: nothing else is removed while it remains.
+    remove_autologin || die "could not remove the automatic login; nothing else was changed"
+    systemctl stop "$WATCHDOG" >/dev/null 2>&1
+    remove_units
+    rm -f "$CONF" "$DONE"
+    rmdir "$ETC" 2>/dev/null
+    systemctl daemon-reload >/dev/null 2>&1
+    say "Boot login is off. The next boot stops at the login screen."
+}
+
+cmd_enable() {
+    require_root
+    local user="${SUDO_USER:-}" session="" dm=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --user) user="${2:-}"; shift 2 || die "--user needs a value" ;;
+            --session) session="${2:-}"; shift 2 || die "--session needs a value" ;;
+            --dm) dm="${2:-}"; shift 2 || die "--dm needs a value" ;;
+            *) die "unknown option: $1" ;;
+        esac
+    done
+    [ -n "$user" ] || die "say which user to log in: --user NAME"
+    valid_name "$user" || die "unsupported user name"
+    [ -x "$SELF" ] || die "$SELF is missing; install the TailRemote package"
+    [ ! -f "$CONF" ] || die "already enabled; run 'tailremote-boot-login disable' first"
+
+    local unit active
+    unit="$(systemctl show -p Id --value display-manager.service 2>/dev/null)"
+    case "$unit" in
+        gdm.service|gdm3.service) active=gdm ;;
+        sddm.service) active=sddm ;;
+        greetd.service) active=greetd ;;
+        *) die "unsupported display manager (${unit:-none found}); GDM, SDDM and greetd are supported" ;;
+    esac
+    [ -z "$dm" ] || [ "$dm" = "$active" ] || die "--dm $dm, but this machine starts $active"
+    dm="$active"
+
+    local entry uid method command="" file=""
+    entry="$(passwd_entry "$user")" || die "user $user does not exist"
+    uid="$(cut -d: -f3 <<<"$entry")"
+
+    case "$dm" in
+        gdm)
+            gdm_file >/dev/null || die "no GDM configuration file found"
+            grep -Eiq '^[[:space:]]*WaylandEnable[[:space:]]*=[[:space:]]*false' "$(gdm_file)" &&
+                die "GDM has Wayland turned off; TailRemote needs a Wayland session"
+            if [ -z "$session" ]; then
+                session="$(sed -n 's/^Session=//p' "$R/var/lib/AccountsService/users/$user" 2>/dev/null | head -n 1)"
+                if [ -z "$session" ]; then
+                    local x
+                    x="$(sed -n 's/^XSession=//p' "$R/var/lib/AccountsService/users/$user" 2>/dev/null | head -n 1)"
+                    session="${x:-gnome}"
+                fi
+            else
+                die "GDM picks the session itself: choose it once at the login screen instead of --session"
+            fi
+            method="$(method_for "$session")" || die "session '$session' cannot be locked reliably (Wayland GNOME, KDE or wlroots only)"
+            ;;
+        sddm)
+            if [ -z "$session" ]; then
+                session="$(sed -n 's/^Session=//p' "$R/var/lib/sddm/state.conf" 2>/dev/null | head -n 1)"
+                session="${session##*/}"
+            fi
+            if [ -z "$session" ]; then
+                local found=("$R"/usr/share/wayland-sessions/*.desktop)
+                [ ${#found[@]} = 1 ] && [ -f "${found[0]}" ] && session="${found[0]##*/}"
+            fi
+            [ -n "$session" ] || die "name the Wayland session to start: --session NAME (see /usr/share/wayland-sessions)"
+            [[ "$session" =~ ^[A-Za-z0-9._-]+$ ]] || die "unsupported session name"
+            session_file "$session" >/dev/null || die "'$session' is not a Wayland session"
+            method="$(method_for "$session")" || die "session '$session' cannot be locked reliably"
+            ;;
+        greetd)
+            [ -f "$GREETD_FILE" ] || die "no greetd configuration found"
+            [ -n "$session" ] || die "greetd needs the command that starts your desktop: --session sway"
+            file="$(session_file "$session")"
+            if [ -n "$file" ]; then
+                command="$(sed -n 's/^Exec=//p' "$file" | head -n 1)"
+            else
+                command="$session"
+            fi
+            case "$command" in *[\"\\]*|*$'\n'*|"") die "unsupported session command" ;; esac
+            method="$(method_for "$session $command")" || die "'$session' cannot be locked reliably"
+            session="$command"
+            ;;
+    esac
+    [ "$method" != gnome ] || [ "$dm" = gdm ] || die "GNOME's lock screen only works under GDM"
+
+    local problem
+    problem="$(lock_problem "$user" "$method")"
+    [ -z "$problem" ] || die "cannot guarantee a locked screen: $problem"
+    existing_autologin "$dm" &&
+        die "$dm already has automatic-login settings; remove them first so they are not overwritten"
+
+    # The auto-login is written last, after everything that guards it.
+    mkdir -p "$ETC" "$RUN" || die "cannot write under /etc and /run"
+    chmod 755 "$ETC" "$RUN"
+    if ! {
+        printf 'UID=%s\nUSER=%s\nDM=%s\nDM_UNIT=%s\nMETHOD=%s\nSESSION=%s\n' \
+            "$uid" "$user" "$dm" "$unit" "$method" "$session" >"$CONF" &&
+        chmod 644 "$CONF" &&
+        : >"$DONE" &&          # this boot is already past login
+        write_units "$dm" "$unit" &&
+        systemctl daemon-reload &&
+        write_autologin "$dm" "$user" "$session"
+    }; then
+        cmd_disable >/dev/null
+        die "setup failed and was undone"
+    fi
+
+    say "Boot login is on for $user ($dm, $method). It takes effect at the next boot."
+    say
+    usage | sed -n '/^What you give up:/,$p'
+    say
+    say "The host must start with your session:  systemctl --user enable tailremote-host.service"
+    say "Turn this off with:  sudo tailremote-boot-login disable"
+}
+
+cmd_status() {
+    if [ ! -f "$CONF" ]; then
+        say "Boot login: off"
+        return 0
+    fi
+    local user method dm unit problem
+    user="$(conf_get USER)"; method="$(conf_get METHOD)"; dm="$(conf_get DM)"; unit="$(conf_get DM_UNIT)"
+    say "Boot login: on for $user ($dm, $method)"
+    [ -f "$UNIT_DIR/$unit.d/$DROPIN" ] || say "Problem: the display-manager guard is missing; disable and enable again"
+    existing_autologin "$dm" || say "Problem: the automatic login was removed (a check failed at boot); see journalctl -u $unit"
+    if [ -n "$R" ] || [ "$(id -u)" = 0 ]; then
+        problem="$(lock_problem "$user" "$method")"
+        [ -z "$problem" ] || say "Problem: $problem"
+    fi
+}
+
+# Runs as root just before the display manager starts.
+cmd_preflight() {
+    require_root
+    if [ ! -f "$CONF" ]; then
+        remove_autologin
+        return
+    fi
+    local user method uid problem
+    user="$(conf_get USER)"; method="$(conf_get METHOD)"; uid="$(conf_get UID)"
+    mkdir -p "$RUN" && chmod 755 "$RUN" && rm -f "$DONE" "$R/run/user/$uid/$STAMP" || return 1
+    valid_name "$user" || return 1
+    problem="$(lock_problem "$user" "$method")"
+    if [ -z "$problem" ] &&
+        ! { systemctl restart "$WATCHDOG" && systemctl is-active --quiet "$WATCHDOG"; }; then
+        problem="the lock watchdog did not start"
+    fi
+    if [ -n "$problem" ]; then
+        # With no auto-login every session needs a password, so nothing waits.
+        remove_autologin || return 1
+        mark_done
+        log "automatic login removed: $problem"
+    fi
+}
+
+session_prop() { loginctl show-session "$1" -p "$2" --value 2>/dev/null; }
+
+# Sets SID to the session to lock. Returns 2 after a password login.
+find_session() { # uid
+    local sid service type
+    SID=""
+    while read -r sid _; do
+        [ -n "$sid" ] || continue
+        [ "$(session_prop "$sid" User)" = "$1" ] || continue
+        [ "$(session_prop "$sid" Class)" != greeter ] || continue
+        [ "$(session_prop "$sid" State)" != closing ] || continue
+        service="$(session_prop "$sid" Service)"
+        type="$(session_prop "$sid" Type)"
+        case "$service" in
+            gdm-password|sddm) return 2 ;;
+            gdm-autologin|sddm-autologin|greetd) SID="$sid"; return 0 ;;
+        esac
+        case "$type" in wayland|x11) SID="$sid"; return 0 ;; esac
+    done < <(loginctl list-sessions --no-legend 2>/dev/null)
+    return 1
+}
+
+mark_done() { mkdir -p "$RUN" && : >"$DONE" && chmod 644 "$DONE"; }
+
+# Runs as root: waits for the automatic login, locks it, or ends it.
+cmd_watchdog() {
+    require_root
+    [ -f "$CONF" ] || return 0
+    [ ! -e "$DONE" ] || return 0
+    local user uid method home rc polls=0 limit="" lock_timeout=60
+    user="$(conf_get USER)"; uid="$(conf_get UID)"; method="$(conf_get METHOD)"
+    home="$(passwd_entry "$user" | cut -d: -f6)"
+    if [ -n "$R" ]; then
+        limit="${TAILREMOTE_BOOT_POLLS:-}"
+    fi
+    while :; do
+        find_session "$uid"; rc=$?
+        if [ $rc = 2 ]; then
+            mark_done
+            return 0
+        fi
+        [ $rc = 0 ] && break
+        polls=$((polls + 1))
+        [ -z "$limit" ] || [ "$polls" -lt "$limit" ] || return 1
+        sleep 0.3
+    done
+
+    local rt="$R/run/user/$uid"
+    if timeout "$lock_timeout" runuser -u "$user" -- env \
+            "HOME=$home" "XDG_RUNTIME_DIR=$rt" "DBUS_SESSION_BUS_ADDRESS=unix:path=$rt/bus" \
+            "TAILREMOTE_BOOT_ROOT=$R" "$SELF" guard "$method" "$SID" &&
+        [ -f "$rt/$STAMP" ]; then
+        mark_done
+        log "session $SID is locked"
+        return 0
+    fi
+
+    log "could not confirm the lock; ending session $SID"
+    loginctl terminate-session "$SID"
+    sleep 1
+    if find_session "$uid"; then
+        loginctl terminate-user "$user"
+        sleep 1
+        find_session "$uid" && { log "the session is still running"; return 1; }
+    fi
+    mark_done
+}
+
+screensaver() { # service path interface member
+    busctl --user --timeout=5 call "$1" "$2" "$3" "$4" 2>/dev/null
+}
+
+try_lock() { # method session-id
+    case "$1" in
+        gnome)
+            local a=(org.gnome.ScreenSaver /org/gnome/ScreenSaver org.gnome.ScreenSaver)
+            screensaver "${a[@]}" Lock >/dev/null &&
+            [ "$(screensaver "${a[@]}" GetActive)" = "b true" ] &&
+            [ "$(session_prop "$2" LockedHint)" = yes ] ;;
+        kde)
+            kde_password_required "$HOME" || return 1
+            local a=(org.freedesktop.ScreenSaver /ScreenSaver org.freedesktop.ScreenSaver)
+            screensaver "${a[@]}" Lock >/dev/null &&
+            [ "$(screensaver "${a[@]}" GetActive)" = "b true" ] ;;
+        wlroots)
+            local sock name
+            systemctl --user is-active --quiet tailremote-boot-swaylock.service && return 0
+            for sock in "$XDG_RUNTIME_DIR"/wayland-*; do
+                name="${sock##*/}"
+                [[ "$name" =~ ^wayland-[0-9]+$ ]] || continue
+                # swaylock -f returns only once the screen is locked. It runs
+                # under the user's service manager so it outlives this script.
+                systemd-run --user --quiet --collect --unit=tailremote-boot-swaylock \
+                    --property=Type=forking "--setenv=WAYLAND_DISPLAY=$name" \
+                    "$(command -v swaylock)" -f &&
+                systemctl --user is-active --quiet tailremote-boot-swaylock.service &&
+                return 0
+            done
+            return 1 ;;
+        *) return 1 ;;
+    esac
+}
+
+# Runs as the logged-in user.
+cmd_guard() {
+    local method="${1:-}" sid="${2:-}" i tries=40
+    [ -n "${XDG_RUNTIME_DIR:-}" ] || die "no runtime directory"
+    local stamp="$XDG_RUNTIME_DIR/$STAMP"
+    rm -f "$stamp"
+    [ -z "$R" ] || tries="${TAILREMOTE_BOOT_TRIES:-$tries}"
+    for ((i = 0; i < tries; i++)); do
+        if try_lock "$method" "$sid"; then
+            printf 'locked\n' >"$stamp"
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+
+case "${1:-}" in
+    enable) shift; cmd_enable "$@" ;;
+    disable) cmd_disable ;;
+    status) cmd_status ;;
+    preflight) cmd_preflight ;;
+    watchdog) cmd_watchdog ;;
+    guard) shift; cmd_guard "$@" ;;
+    -h|--help|help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac
