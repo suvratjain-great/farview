@@ -1,6 +1,7 @@
 // The host's side of its network processes: starting, watching and restarting
 // them, and serving the HTTP requests they pass up. A network process is assumed
 // hostile: a message outside the protocol ends it.
+#include "BodyFlow.h"
 #include "HostNetwork.h"
 #include "NetLog.h"
 #include "NetSandboxInternal.h"
@@ -13,55 +14,6 @@
 namespace tv::net {
 
 thread_local Child* currentChild = nullptr;
-
-void PipeWriter::run(HANDLE pipe) {
-    for (;;) {
-        std::vector<uint8_t> frame;
-        {
-            std::unique_lock lock(mutex_);
-            ready_.wait(lock, [&] { return closed_ || !urgent_.empty() || !bulk_.empty(); });
-            if (closed_) return;
-            auto& queue = urgent_.empty() ? bulk_ : urgent_;
-            (urgent_.empty() ? bulkBytes_ : urgentBytes_) -= queue.front().size();
-            frame = std::move(queue.front());
-            queue.pop_front();
-        }
-        if (!writeBytes(pipe, frame.data(), frame.size())) return close();
-    }
-}
-
-void PipeWriter::close() {
-    {
-        std::lock_guard lock(mutex_);
-        closed_ = true;
-        urgent_.clear();
-        bulk_.clear();
-    }
-    ready_.notify_all();
-}
-
-bool PipeWriter::push(std::vector<uint8_t> frame, bool urgent, size_t limit) {
-    {
-        std::lock_guard lock(mutex_);
-        size_t& waiting = urgent ? urgentBytes_ : bulkBytes_;
-        if (closed_ || waiting + frame.size() > limit) return false;
-        waiting += frame.size();
-        (urgent ? urgent_ : bulk_).push_back(std::move(frame));
-    }
-    ready_.notify_one();
-    return true;
-}
-
-bool PipeWriter::pushVideo(std::vector<uint8_t> frame) {
-    {
-        std::lock_guard lock(mutex_);
-        if (closed_ || (bulkBytes_ && bulkBytes_ + frame.size() > kMaxQueuedVideo)) return false;
-        bulkBytes_ += frame.size();
-        bulk_.push_back(std::move(frame));
-    }
-    ready_.notify_one();
-    return true;
-}
 
 struct Listener {
     uint32_t id = 0;
@@ -166,7 +118,8 @@ void Child::readEvents() {
     FrameHeader header;
     std::vector<uint8_t> payload;
     RateLimit logs(5, 50);
-    while (readFrame(process.events, kMaxEventFromNet, header, payload)) {
+    FrameReader events(process.events, 16 * 1024);
+    while (events.read(kMaxEventFromNet, header, payload)) {
         lastFrameMs.store(GetTickCount64());
         if (header.type == Msg::Log) {
             const std::string text(payload.begin(), payload.end());
@@ -215,8 +168,8 @@ namespace {
 // One request, spoken over a channel's pipe pair.
 class PipeExchange final : public http::Exchange {
 public:
-    PipeExchange(Child& child, size_t channel)
-        : child_(child), in_(child.process.request[channel]), out_(child.process.response[channel]) {}
+    // `in` is the channel's request pipe, `out` its response pipe.
+    PipeExchange(Child& child, FrameReader& in, HANDLE out) : child_(child), in_(in), out_(out) {}
     bool broken() const { return broken_; }
 
     bool admit(const std::string& client) override {
@@ -227,13 +180,15 @@ public:
     bool readBody(const http::Sink& sink, bool deadline) override {
         const uint8_t flag = deadline ? 1 : 0;
         if (!send(Msg::ResReadBody, &flag, 1)) return false;
-        bool accepted = true;
+        ReceiveWindow window(kRequestWindow);
         while (receive()) {
-            if (header_.type == Msg::ReqBodyEnd && payload_.size() == 1) return accepted && payload_[0] == 1;
-            // Nothing more may follow a chunk the host refused.
-            if (header_.type != Msg::ReqBodyData || !accepted || payload_.empty() || payload_.size() > kBodyChunk) break;
-            accepted = sink(reinterpret_cast<const char*>(payload_.data()), payload_.size());
-            const uint8_t ack = accepted ? 1 : 0;
+            if (header_.type == Msg::ReqBodyEnd && payload_.size() == 1) return !window.refused() && payload_[0] == 1;
+            // Only what was on its way may follow a chunk the host refused; it is dropped.
+            if (header_.type != Msg::ReqBodyData || payload_.empty() || payload_.size() > kBodyChunk || !window.arrived())
+                break;
+            if (!window.refused() && !sink(reinterpret_cast<const char*>(payload_.data()), payload_.size()))
+                window.refuse();
+            const uint8_t ack = window.refused() ? 0 : 1;
             if (!send(Msg::ResBodyAck, &ack, 1)) return false;
         }
         violation();
@@ -253,10 +208,12 @@ public:
         writePairs(w, head.headers);
         return send(Msg::ResHead, w.data());
     }
+    // True once the chunk is on its way. A failure at the far end shows a chunk
+    // or so later.
     bool sendData(const char* data, size_t len) override {
         while (len) {
             const size_t part = std::min(len, kBodyChunk);
-            if (!send(Msg::ResData, data, part) || !expect(Msg::ReqAck, 1) || payload_[0] != 1) return false;
+            if (!window_.open([this] { return chunkAck(); }) || !send(Msg::ResData, data, part)) return false;
             data += part;
             len -= part;
         }
@@ -265,6 +222,8 @@ public:
     void finish(bool ok) override {
         const uint8_t flag = ok ? 1 : 0;
         send(Msg::ResDataEnd, &flag, 1);
+        // Returns when the network process has passed on everything.
+        window_.drain([this] { return chunkAck(); });
     }
 
 private:
@@ -274,7 +233,7 @@ private:
     }
     bool send(Msg type, const std::vector<uint8_t>& payload) { return send(type, payload.data(), payload.size()); }
     bool receive() {
-        if (!broken_ && !readFrame(in_, kMaxChannelFromNet, header_, payload_)) broken_ = true;
+        if (!broken_ && !in_.read(kMaxChannelFromNet, header_, payload_)) broken_ = true;
         return !broken_;
     }
     bool expect(Msg type, size_t size) {
@@ -283,12 +242,18 @@ private:
         violation();
         return false;
     }
+    Ack chunkAck() {
+        if (!expect(Msg::ReqAck, 1)) return Ack::Broken;
+        return payload_[0] == 1 ? Ack::Accepted : Ack::Refused;
+    }
     void violation() {
         if (!broken_) child_.die("broke the request protocol");
         broken_ = true;
     }
     Child& child_;
-    const HANDLE in_, out_;
+    FrameReader& in_;
+    const HANDLE out_;
+    SendWindow window_{kResponseWindow};
     FrameHeader header_;
     std::vector<uint8_t> payload_;
     bool broken_ = false;
@@ -300,7 +265,8 @@ void Child::serveChannel(size_t index) {
     currentChild = this;
     FrameHeader header;
     std::vector<uint8_t> payload;
-    while (!dead.load() && readFrame(process.request[index], kMaxChannelFromNet, header, payload)) {
+    FrameReader in(process.request[index], 4096);
+    while (!dead.load() && in.read(kMaxChannelFromNet, header, payload)) {
         RequestHead head;
         if (header.type != Msg::ReqBegin || !decodeRequestHead(payload.data(), payload.size(), head)) {
             die("sent an invalid request");
@@ -316,7 +282,7 @@ void Child::serveChannel(size_t index) {
                 else ++listener->active;
             }
         }
-        PipeExchange exchange(*this, index);
+        PipeExchange exchange(*this, in, process.response[index]);
         if (!listener) {
             // Stopped while the request was on its way.
             http::ReplyHead gone;

@@ -43,11 +43,13 @@ inline bool readBytes(HANDLE pipe, void* data, size_t len) {
 
 // One frame as a single buffer: header followed by payload.
 inline std::vector<uint8_t> makeFrame(Msg type, uint32_t id, const void* payload, size_t len) {
-    std::vector<uint8_t> out(kFrameHeader + len);
     uint8_t header[kFrameHeader];
     encodeHeader(header, {uint32_t(len), type, id});
-    std::memcpy(out.data(), header, kFrameHeader);
-    if (len) std::memcpy(out.data() + kFrameHeader, payload, len);
+    std::vector<uint8_t> out;
+    out.reserve(kFrameHeader + len);
+    out.insert(out.end(), header, header + kFrameHeader);
+    const auto* bytes = static_cast<const uint8_t*>(payload);
+    if (len) out.insert(out.end(), bytes, bytes + len);
     return out;
 }
 
@@ -60,12 +62,55 @@ inline bool writeFrame(HANDLE pipe, Msg type, uint32_t id, const std::vector<uin
     return writeFrame(pipe, type, id, payload.data(), payload.size());
 }
 
-// False on a broken pipe or a frame beyond `limit`.
+// False on a broken pipe or a frame beyond `limit`. Takes no byte beyond the
+// frame; a pipe that is read for longer is better served by a FrameReader.
 inline bool readFrame(HANDLE pipe, size_t limit, FrameHeader& header, std::vector<uint8_t>& payload) {
     uint8_t raw[kFrameHeader];
     if (!readBytes(pipe, raw, sizeof(raw)) || !decodeHeader(raw, limit, header)) return false;
     payload.resize(header.length);
     return !header.length || readBytes(pipe, payload.data(), header.length);
 }
+
+// Reads a pipe's frames through a buffer, so that a small frame costs one
+// ReadFile rather than two, and several that are waiting cost one between them.
+// A pipe's ReadFile returns what is there without waiting to fill the buffer.
+// One reader per pipe, for as long as the pipe is read.
+class FrameReader {
+public:
+    FrameReader(HANDLE pipe, size_t capacity) : pipe_(pipe), buffer_(std::max(capacity, kFrameHeader)) {}
+    bool read(size_t limit, FrameHeader& header, std::vector<uint8_t>& payload) {
+        if (!fill(kFrameHeader)) return false;
+        uint8_t raw[kFrameHeader];
+        std::memcpy(raw, buffer_.data() + begin_, kFrameHeader);
+        if (!decodeHeader(raw, limit, header)) return false;
+        begin_ += kFrameHeader;
+        payload.resize(header.length);
+        const size_t held = std::min<size_t>(header.length, end_ - begin_);
+        if (held) std::memcpy(payload.data(), buffer_.data() + begin_, held);
+        begin_ += held;
+        // The rest of a large frame goes straight to where it is wanted.
+        return held == header.length || readBytes(pipe_, payload.data() + held, header.length - held);
+    }
+
+private:
+    bool fill(size_t wanted) {
+        if (begin_ == end_) begin_ = end_ = 0;
+        else if (buffer_.size() - begin_ < wanted) {
+            std::memmove(buffer_.data(), buffer_.data() + begin_, end_ - begin_);
+            end_ -= begin_;
+            begin_ = 0;
+        }
+        while (end_ - begin_ < wanted) {
+            DWORD got = 0;
+            if (!ReadFile(pipe_, buffer_.data() + end_, DWORD(buffer_.size() - end_), &got, nullptr) || !got)
+                return false;
+            end_ += got;
+        }
+        return true;
+    }
+    const HANDLE pipe_;
+    std::vector<uint8_t> buffer_;
+    size_t begin_ = 0, end_ = 0;
+};
 
 }  // namespace tv::net

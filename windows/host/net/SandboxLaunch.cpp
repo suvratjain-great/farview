@@ -358,8 +358,11 @@ bool launchSandbox(const std::wstring& exe, int tier, SandboxChild& out, std::st
     if (!pipe(out.control, false, 64 * 1024) || !pipe(out.media, false, 1024 * 1024) ||
         !pipe(out.events, true, 256 * 1024))
         return failCode("CreatePipe");
+    // Room for the body chunks in a window (BodyFlow.h): a smaller pipe would hold
+    // the writer until the reader had taken each one. Sizes are reservations, and
+    // memory is used only for what is waiting.
     for (size_t i = 0; i < kMaxChannels; ++i) {
-        if (!pipe(out.request[i], true, 16 * 1024) || !pipe(out.response[i], false, 16 * 1024))
+        if (!pipe(out.request[i], true, 128 * 1024) || !pipe(out.response[i], false, 128 * 1024))
             return failCode("CreatePipe");
     }
     Handle section;
@@ -372,7 +375,7 @@ bool launchSandbox(const std::wstring& exe, int tier, SandboxChild& out, std::st
         }
     } view{makePipeTable(token.h, system, section, sectionName, tableError)};
     if (!view.table) return fail(tableError);
-    std::wstring command = L"\"" + exe + L"\" net2 " + std::to_wstring(GetCurrentProcessId()) + L" " + sectionName;
+    std::wstring command = L"\"" + exe + L"\" net3 " + std::to_wstring(GetCurrentProcessId()) + L" " + sectionName;
 
     SIZE_T size = 0;
     InitializeProcThreadAttributeList(nullptr, 2, 0, &size);

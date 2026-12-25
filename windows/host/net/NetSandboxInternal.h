@@ -2,11 +2,11 @@
 // Shared by net/NetSandbox.cpp (processes and requests) and net/RtcProxy.cpp
 // (the tailrtc API carried over the pipes). Everything that arrives from a
 // network process is treated as hostile.
+#include "PipeWriter.h"
 #include "SandboxLaunch.h"
 #include "tailrtc.h"
 #include <atomic>
 #include <condition_variable>
-#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -17,30 +17,7 @@
 
 namespace tv::net {
 
-inline constexpr size_t kMaxQueuedControl = 32 * 1024 * 1024;
-inline constexpr size_t kMaxQueuedVideo = 8 * 1024 * 1024;
-inline constexpr size_t kMaxQueuedAudio = 256 * 1024;
 inline constexpr size_t kMaxTransports = 64;
-
-// Writes frames to one pipe from its own thread, so no caller ever waits on the
-// network process.
-class PipeWriter {
-public:
-    void run(HANDLE pipe);
-    void close();
-    // False if closed or if `limit` bytes of this class are already waiting.
-    bool push(std::vector<uint8_t> frame, bool urgent, size_t limit);
-    // For video: as push(), but a frame larger than the limit is accepted when
-    // nothing is waiting.
-    bool pushVideo(std::vector<uint8_t> frame);
-
-private:
-    std::mutex mutex_;
-    std::condition_variable ready_;
-    std::deque<std::vector<uint8_t>> urgent_, bulk_;
-    size_t urgentBytes_ = 0, bulkBytes_ = 0;
-    bool closed_ = false;
-};
 
 struct State;
 

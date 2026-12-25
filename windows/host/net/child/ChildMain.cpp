@@ -1,5 +1,5 @@
 // FarviewNet.exe, started only by the host (net/SandboxLaunch.cpp):
-//   FarviewNet.exe net2 <host pid> <section>
+//   FarviewNet.exe net3 <host pid> <section>
 // The section holds the values of the pipe handles the host put in this process.
 #include "../../media/TimerResolution.h"
 #include "../HttpTypes.h"
@@ -125,7 +125,7 @@ std::string selfTest() {
 }
 
 int run(int argc, wchar_t** argv) {
-    if (argc != 4 || std::wcscmp(argv[1], L"net2") != 0) return 1;
+    if (argc != 4 || std::wcscmp(argv[1], L"net3") != 0) return 1;
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     const DWORD hostPid = DWORD(wcstoul(argv[2], nullptr, 10));
     Pipes pipes;
@@ -148,7 +148,8 @@ int run(int argc, wchar_t** argv) {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
         net::FrameHeader frame;
         std::vector<uint8_t> payload;
-        while (net::readFrame(pipe, net::kMaxFromHost, frame, payload)) rtcMedia(frame.type, frame.id, payload);
+        net::FrameReader media(pipe, 64 * 1024);
+        while (media.read(net::kMaxFromHost, frame, payload)) rtcMedia(frame.type, frame.id, payload);
         ExitProcess(0);
     }).detach();
     std::thread([] {
@@ -160,7 +161,8 @@ int run(int argc, wchar_t** argv) {
 
     net::FrameHeader frame;
     std::vector<uint8_t> payload;
-    while (net::readFrame(pipes.control, net::kMaxFromHost, frame, payload)) {
+    net::FrameReader control(pipes.control, 16 * 1024);
+    while (control.read(net::kMaxFromHost, frame, payload)) {
         net::Reader r(payload);
         if (frame.type == net::Msg::Listen) httpListen(frame.id, r);
         else if (frame.type == net::Msg::Unlisten) httpUnlisten(frame.id);

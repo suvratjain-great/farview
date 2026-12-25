@@ -1,5 +1,6 @@
 // The network process's HTTP side: HttpFront parses, and each request is put to
 // the host over one of the request channels.
+#include "../BodyFlow.h"
 #include "../HttpFront.h"
 #include "Child.h"
 #include <condition_variable>
@@ -13,6 +14,8 @@ namespace {
 
 struct Channels {
     Pipes pipes;
+    // Each used only by the thread that has the channel.
+    std::unique_ptr<net::FrameReader> readers[net::kMaxChannels];
     std::mutex mutex;
     std::condition_variable freed;
     std::vector<uint32_t> idle;
@@ -64,8 +67,10 @@ void relay(uint32_t listener, http::Request& req, http::Exchange& exchange) {
     }
     net::FrameHeader frame;
     std::vector<uint8_t> payload;
+    auto& reader = channels.readers[channel];
+    if (!reader) reader = std::make_unique<net::FrameReader>(channels.pipes.response[channel], 4096);
     auto receive = [&] {
-        if (!net::readFrame(channels.pipes.response[channel], net::kMaxFromHost, frame, payload)) hostGone();
+        if (!reader->read(net::kMaxFromHost, frame, payload)) hostGone();
     };
     auto pairs = [](net::Reader& r, http::Fields& out) {
         const uint32_t count = r.u32();
@@ -85,25 +90,26 @@ void relay(uint32_t listener, http::Request& req, http::Exchange& exchange) {
         }
         case net::Msg::ResReadBody: {
             const bool deadline = r.boolean();
-            bool refused = false;
+            net::SendWindow window(net::kRequestWindow);
+            auto ack = [&] {
+                receive();
+                if (frame.type != net::Msg::ResBodyAck || payload.size() != 1) hostGone();
+                return payload[0] ? net::Ack::Accepted : net::Ack::Refused;
+            };
             const bool whole = exchange.readBody(
                 [&](const char* p, size_t n) {
                     while (n) {
                         const size_t part = std::min(n, net::kBodyChunk);
+                        if (!window.open(ack)) return false;
                         send(channel, net::Msg::ReqBodyData, listener, p, part);
-                        receive();
-                        if (frame.type != net::Msg::ResBodyAck || payload.size() != 1) hostGone();
-                        if (!payload[0]) {
-                            refused = true;
-                            return false;
-                        }
                         p += part;
                         n -= part;
                     }
                     return true;
                 },
                 deadline);
-            const uint8_t ok = whole && !refused ? 1 : 0;
+            const bool accepted = window.drain(ack);
+            const uint8_t ok = whole && accepted ? 1 : 0;
             send(channel, net::Msg::ReqBodyEnd, listener, &ok, 1);
             break;
         }

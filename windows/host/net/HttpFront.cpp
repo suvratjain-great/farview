@@ -60,7 +60,8 @@ bool writeAll(SOCKET socket, View data) {
 // A connection owns its buffer across every header, body and subsequent request.
 struct Input {
     SOCKET socket;
-    std::array<char, 16384> buffer;
+    // An upload crosses to the host in pieces no larger than this.
+    std::array<char, 65536> buffer;
     View pending;
     ULONGLONG headerDeadline = 0;
     bool setRecvTimeout(DWORD ms) {
