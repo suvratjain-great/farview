@@ -7,3 +7,10 @@ post_upgrade() {
     printf '==> Reload and restart the user service with: systemctl --user daemon-reload && systemctl --user restart tailremote-host.service\n'
     printf '==> If auto-start was enabled on an earlier version, refresh symlinks with: systemctl --user reenable tailremote-host.service\n'
 }
+
+pre_remove() {
+    # Removing the package must not leave an automatic login behind.
+    if [ -f /etc/tailremote/boot-login.conf ]; then
+        /usr/lib/tailremote/tailremote-boot-login disable
+    fi
+}

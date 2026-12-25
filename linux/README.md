@@ -1,6 +1,6 @@
 # Linux host
 
-Native C11 Wayland host with PipeWire audio, Wayland/portal capture and input, hardware HEVC/H.264 encoding (NVENC, VA-API, and x264/OpenH264 software fallback), native Wayland Hub UI, clipboard sync (`wl-clipboard`), sleep inhibit, Wake-on-LAN, and in-app updates.
+Native C11 Wayland host with PipeWire audio, Wayland/portal capture and input, hardware HEVC/H.264 encoding (NVENC, VA-API, and x264/OpenH264 software fallback), native Wayland Hub UI, clipboard sync (`wl-clipboard`), sleep inhibit, Wake-on-LAN, and optional updates from your own feed.
 
 ## Install
 
@@ -15,7 +15,39 @@ Native C11 Wayland host with PipeWire audio, Wayland/portal capture and input, h
   systemctl --user enable --now tailremote-host.service
   ```
 
-Enable HTTPS Certificates in your [Tailscale Admin Console](https://login.tailscale.com/admin/dns) (or switch TailRemote to **LAN / VPN** mode), then run `tailremote status` or open the Hub UI (`tailremote`) to connect.
+Enable HTTPS Certificates in your [Tailscale Admin Console](https://login.tailscale.com/admin/dns) (or turn on **LAN / VPN** mode, see below), then run `tailremote status` or open the Hub UI (`tailremote`) to connect.
+
+## LAN / VPN (Direct Network) mode
+
+Off until you turn it on with `tailremote direct on` or in the Hub UI. It is plain HTTP and **not encrypted**, so use it only on a network you trust or inside a VPN.
+
+- Access uses a random 130-bit token, carried in the QR code and share link. Older 6-character passcodes are deleted and turn the mode off.
+- Only private, link-local and CGNAT (Tailscale) source addresses are accepted.
+- Remote unlock refuses a password over plain LAN HTTP. Use the Tailscale address. `TAILREMOTE_ALLOW_PLAINTEXT_UNLOCK=1` in the service environment overrides this and sends the password in the clear.
+
+## Logging in after a reboot
+
+The viewer can unlock a locked session but cannot use the login screen. If you want to get in after a reboot:
+
+```sh
+systemctl --user enable tailremote-host.service
+sudo tailremote-boot-login enable --user "$USER"      # KDE/SDDM: add --session plasma; greetd: --session sway
+sudo tailremote-boot-login status
+sudo tailremote-boot-login disable
+```
+
+This logs you in automatically at boot and locks the screen at once. If the lock cannot be confirmed, the session is ended; if the guard cannot run, the automatic login is removed. Viewers are refused until the lock is confirmed. It works with GDM, SDDM and greetd, Wayland only; wlroots compositors need `swaylock`.
+
+The tradeoffs:
+
+- A full-disk-encryption passphrase is still typed at the machine (unless a TPM unlocks the disk).
+- The session exists before anyone types a password. Someone at the machine in the seconds before the lock could use it.
+- The login keyring / KWallet is not unlocked by an automatic login, so apps may prompt or lack saved secrets.
+- The viewer's one-tap unlock form is GNOME only. On KDE and wlroots, type the password into the lock screen shown in the viewer.
+
+## Updates
+
+No update server is built in. Install new packages by hand, or set `TAILREMOTE_UPDATE_URL` to an HTTPS `latest.json` you control; packages must sit under the same directory and list a SHA-256.
 
 ## Support Matrix
 

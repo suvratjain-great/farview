@@ -107,6 +107,9 @@ fi
 
 install -Dm644 "${SOURCE_DIR}/linux/packaging/tailremote-host.service" \
     "${STAGE_DIR}/usr/lib/systemd/user/tailremote-host.service"
+install -Dm755 "${SOURCE_DIR}/linux/packaging/tailremote-boot-login" \
+    "${STAGE_DIR}/usr/lib/tailremote/tailremote-boot-login"
+ln -s ../lib/tailremote/tailremote-boot-login "${STAGE_DIR}/usr/bin/tailremote-boot-login"
 install -Dm755 "${SOURCE_DIR}/linux/packaging/waybar-tailremote.sh" \
     "${STAGE_DIR}/usr/share/tailremote/waybar-tailremote.sh"
 install -Dm644 "${SOURCE_DIR}/linux/packaging/tailremote.desktop" \
@@ -139,7 +142,7 @@ chmod 0644 "${STAGE_DIR}/usr/share/doc/tailremote/copyright"
 
 INSTALLED_SIZE="$(du -sk "${STAGE_DIR}" | awk '{print $1}')"
 
-DLOPEN_DEPENDS="curl, libcurl4t64 | libcurl4, libwayland-cursor0, libxkbcommon0, libcairo2, libpango-1.0-0, libpangocairo-1.0-0"
+DLOPEN_DEPENDS="curl, libcurl4t64 | libcurl4, libwayland-cursor0, libxkbcommon0, libcairo2, libpango-1.0-0, libpangocairo-1.0-0, libpam0g"
 SHLIBS_DEPENDS=""
 if command -v dpkg-shlibdeps >/dev/null 2>&1; then
     mkdir -p "${SHLIB_DIR}/debian"
@@ -178,7 +181,7 @@ Homepage: https://tailremote.com
 Installed-Size: ${INSTALLED_SIZE}
 Depends: ${DEPENDS}
 Recommends: ${RECOMMENDS}
-Suggests: tailscale, libnotify-bin
+Suggests: tailscale, libnotify-bin, swaylock
 Description: Native Wayland remote desktop host over Tailscale
  Pure-C11 remote desktop host for Wayland (GNOME, KDE, Hyprland, Sway, Omarchy)
  with hardware-accelerated video encoding and WebRTC streaming.
@@ -199,6 +202,17 @@ if [ "$1" = "configure" ]; then
 fi
 EOF
 chmod 0755 "${STAGE_DIR}/DEBIAN/postinst"
+
+# Removing the package must not leave an automatic login behind.
+cat > "${STAGE_DIR}/DEBIAN/prerm" <<'EOF'
+#!/bin/sh
+set -e
+
+if [ "$1" = "remove" ] && [ -z "${DPKG_ROOT:-}" ] && [ -f /etc/tailremote/boot-login.conf ]; then
+    /usr/lib/tailremote/tailremote-boot-login disable
+fi
+EOF
+chmod 0755 "${STAGE_DIR}/DEBIAN/prerm"
 
 cat > "${STAGE_DIR}/DEBIAN/postrm" <<'EOF'
 #!/bin/sh

@@ -1,11 +1,12 @@
 pkgname=tailremote
-pkgver=2.4.0
+pkgver=2.5.0
 pkgrel=1
 pkgdesc="Pure-C11 remote desktop host for Hyprland, Omarchy & Wayland over Tailscale"
 arch=('x86_64' 'aarch64')
 url="https://github.com/LewisOrton/tailremote"
 license=('AGPL-3.0-only')
-depends=('wayland' 'libpipewire' 'libei' 'wl-clipboard' 'curl' 'openssl')
+depends=('wayland' 'libpipewire' 'libei' 'wl-clipboard' 'curl' 'openssl'
+         'systemd-libs' 'pam' 'libxkbcommon' 'cairo' 'pango')
 makedepends=('cmake' 'ninja' 'gcc' 'pkgconf' 'wayland-protocols' 'libdrm' 'python' 'nodejs')
 checkdepends=('x264')
 optdepends=(
@@ -14,6 +15,7 @@ optdepends=(
     'waybar: Omarchy status bar module'
     'tailscale: Tailnet HTTPS access'
     'x264: software H.264 encoder fallback'
+    'swaylock: lock screen for tailremote-boot-login on wlroots compositors'
 )
 install=tailremote.install
 options=('!debug')
@@ -42,6 +44,9 @@ package() {
         "${pkgdir}/usr/bin/tailremote"
     install -Dm644 "${root}/linux/packaging/tailremote-host.service" \
         "${pkgdir}/usr/lib/systemd/user/tailremote-host.service"
+    install -Dm755 "${root}/linux/packaging/tailremote-boot-login" \
+        "${pkgdir}/usr/lib/tailremote/tailremote-boot-login"
+    ln -s ../lib/tailremote/tailremote-boot-login "${pkgdir}/usr/bin/tailremote-boot-login"
     install -Dm755 "${root}/linux/packaging/waybar-tailremote.sh" \
         "${pkgdir}/usr/share/tailremote/waybar-tailremote.sh"
     install -Dm644 "${root}/linux/packaging/tailremote.desktop" \
