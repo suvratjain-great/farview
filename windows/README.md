@@ -2,6 +2,10 @@
 
 Install via the single-file `TailRemote-windows-x64-setup.exe` installer (or extract the portable `.zip` and run `TailRemote.exe` in the signed-in desktop session). Install Tailscale, connect it to the tailnet and enable HTTPS (or switch to LAN / VPN mode). The native Win32 panel uses the Windows system libraries. The tray menu opens the panel or quits the host. Use the HTTPS address shown in the panel on another tailnet device.
 
+## Two processes
+
+`TailRemote.exe` captures, encodes, injects input, moves files and holds the settings. Everything that arrives from the network (HTTP, STUN/ICE, DTLS, SRTP/RTCP, SCTP, SDP) is parsed by `TailRemoteNet.exe`, which it starts with an unprivileged, low-integrity, write-restricted token and talks to only over inherited pipes. Under Remote Unlock the first runs as SYSTEM and the second as LOCAL SERVICE in session 0. If the second cannot be started that way, nothing is served: there is no in-process fallback. Both files must be installed together. To confirm this on a PC, and to diagnose it, follow [docs/WINDOWS-CHECKLIST.md](../docs/WINDOWS-CHECKLIST.md).
+
 ## Command-line build
 
 Use PowerShell, CMake 3.24+, Visual Studio 2022 C++ Build Tools with the target architecture and a recent Windows 10/11 SDK. The IDE is optional. The build script verifies downloaded SDKs and headers and writes intermediate files under LocalAppData/TailRemoteBuild.
