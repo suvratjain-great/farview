@@ -45,8 +45,9 @@ What you give up:
     TPM unlocks it). Nothing here can type it for you.
   * The session starts before anyone has typed a password. It is locked within
     seconds, but someone at the machine during those seconds can use it.
-  * The login keyring / KWallet is not unlocked by an automatic login. Apps may
-    ask for the password again, or lack saved secrets until you give it.
+  * The login keyring / KWallet is not unlocked by an automatic login, nor by
+    the viewer's unlock form. Apps may ask for the password again, or lack saved
+    secrets until you give it.
   * The one-tap unlock form in the viewer exists for GNOME. On KDE and wlroots
     you type the password into the lock screen shown in the viewer.
 EOF

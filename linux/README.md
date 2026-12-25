@@ -42,7 +42,7 @@ The tradeoffs:
 
 - A full-disk-encryption passphrase is still typed at the machine (unless a TPM unlocks the disk).
 - The session exists before anyone types a password. Someone at the machine in the seconds before the lock could use it.
-- The login keyring / KWallet is not unlocked by an automatic login, so apps may prompt or lack saved secrets.
+- The login keyring / KWallet is not unlocked by an automatic login, and the viewer's unlock form does not unlock it either, so apps may prompt or lack saved secrets.
 - The viewer's one-tap unlock form is GNOME only. On KDE and wlroots, type the password into the lock screen shown in the viewer.
 
 ## Updates
