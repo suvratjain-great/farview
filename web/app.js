@@ -5,6 +5,7 @@ import { installDisplaySwitcher } from './display-switcher.js';
 import { initLanguage, onLanguageChange, t } from './i18n.js';
 import { createZoom, createDesktopView } from './zoom.js';
 import { installInput } from './input.js';
+import { canLockKeyboard, installKeyboardCapture } from './keyboard-capture.js';
 import { installTransfer } from './transfer.js';
 import { installMobileUI } from './mobile-ui.js';
 import { installPanels } from './panels.js';
@@ -53,7 +54,8 @@ startViewer();
 
 function startViewer() {
   initLanguage();
-  const codecQuery = new URLSearchParams(location.search).get('codec')?.toLowerCase();
+  const query = new URLSearchParams(location.search);
+  const codecQuery = query.get('codec')?.toLowerCase();
   const debugCodec = codecQuery === 'h264' ? 'H264' : codecQuery === 'h265' ? 'H265' : 'auto';
   document.body.classList.add('view-mode');
   const video = $('screen');
@@ -67,7 +69,7 @@ function startViewer() {
   const stage = $('stage');
   const toolbar = $('toolbar');
   const panel = $('panel');
-  let host, display, prefs, input, panels, transfer, displaySwitcher, session, overlay;
+  let host, display, prefs, input, panels, transfer, displaySwitcher, session, overlay, keyboardCapture;
   let hideTimer;
   let viewerHz = 60;
   let viewerHzPending = true;
@@ -226,9 +228,13 @@ function startViewer() {
     !document.fullscreenElement &&
     (window.matchMedia('(display-mode: fullscreen)').matches ||
       (window.innerWidth >= screen.width - 2 && window.innerHeight >= screen.availHeight - 2));
+  // Only element full screen can capture the keyboard, so keep the button where that works
+  // even if the window already fills the screen (F11, or a single tiled window on Linux).
+  const canCapture = !touchViewer && canLockKeyboard(window);
+  const fullscreenIsRedundant = () => !canCapture && isOsFullscreen();
   const syncFullscreenButton = () => {
     const active = Boolean(document.fullscreenElement);
-    const hideFull = !document.fullscreenEnabled || isMacStandalone() || (!active && isOsFullscreen());
+    const hideFull = !document.fullscreenEnabled || isMacStandalone() || (!active && fullscreenIsRedundant());
     setLabel('full', active ? t('toolbar.exitFullscreen') : t('toolbar.fullscreen'));
     $('full').dataset.fullscreen = String(active);
     $('full').hidden = hideFull;
@@ -236,14 +242,8 @@ function startViewer() {
     if (prev?.classList.contains('divider')) prev.hidden = hideFull;
   };
   document.addEventListener('fullscreenchange', () => {
-    const active = Boolean(document.fullscreenElement);
     syncFullscreenButton();
     refreshBadges();
-    if (active) navigator.keyboard?.lock?.()?.catch?.(() => {});
-    else {
-      navigator.keyboard?.unlock?.();
-      input?.releaseAll?.();
-    }
   });
   const onViewportChange = () => {
     syncFullscreenButton();
@@ -254,7 +254,7 @@ function startViewer() {
   syncFullscreenButton();
   $('full').onclick = async () => {
     if (document.fullscreenElement) await document.exitFullscreen();
-    else if (!isMacStandalone() && !isOsFullscreen()) await $('viewer').requestFullscreen();
+    else if (!isMacStandalone() && !fullscreenIsRedundant()) await $('viewer').requestFullscreen();
     stage.focus({ preventScroll: true });
   };
 
@@ -501,6 +501,7 @@ function startViewer() {
     refreshSound,
     scheduleHide,
     onFirstFrame: () => {
+      keyboardCapture?.onFirstFrame();
       if (!hasPlayedFirstFrame) {
         hasPlayedFirstFrame = true;
         initialHideUntil = performance.now() + 2800;
@@ -664,6 +665,18 @@ function startViewer() {
     restoreStageFocus,
   });
 
+  keyboardCapture = installKeyboardCapture({
+    viewer: $('viewer'),
+    stage,
+    connection: $('connection'),
+    releaseAll: () => input?.releaseAll?.(),
+    showToast: (msg, ms) => {
+      if (!transfer.hasActionToast?.()) transfer.showToast(msg, ms);
+    },
+    touchViewer,
+    // Set by the one-click shortcuts in client/.
+    fullscreenOnClick: query.get('fullscreen') === '1',
+  });
   window.addEventListener('popstate', load);
   window.addEventListener('pagehide', () => {
     beginSelection();

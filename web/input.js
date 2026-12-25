@@ -540,6 +540,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       enqueue(() => onRemoteClipboardAction());
     }
     event.preventDefault();
+    // Windows delivers PrintScreen as a keyup only; send the missing press first.
+    if (!down && code === 'PrintScreen' && !held.has(code)) key('down', code, mods, false);
     let wireCode;
     if (down) {
       held.add(code);

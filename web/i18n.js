@@ -20,6 +20,10 @@ const STORAGE_PREFIX = 'tailremote.i18n.';
 const EN_DICT = {
   "stage.aria": "Remote desktop",
   "hud.connecting": "Connecting…",
+  "capture.on": "Keyboard captured. Hold Esc or press Ctrl+Alt+Shift+Q to exit.",
+  "capture.unavailable": "This browser cannot capture system shortcuts, so they stay on this computer.",
+  "capture.needsHttps": "Keyboard capture needs HTTPS, so system shortcuts stay on this computer.",
+  "capture.clickToStart": "Click the screen for full screen and keyboard capture.",
   "hud.waiting": "Waiting…",
   "hud.loss": "{pct}% loss",
   "net.slowHint": "Slow connection",
