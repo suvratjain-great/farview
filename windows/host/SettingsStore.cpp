@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 namespace tv::settings {
@@ -500,6 +501,7 @@ bool writeAtomicNoReparse(const std::wstring& path, std::string_view payload, co
         ~Free() { if (p) LocalFree(p); }
     } freeLabel{mediumOnly};
     SECURITY_ATTRIBUTES labelled{sizeof(labelled), mediumOnly, FALSE};  // No DACL: that is still inherited.
+    bool useLabel = mediumOnly != nullptr;
     std::wstring tmp;
     HANDLE f = INVALID_HANDLE_VALUE;
     static std::atomic<uint64_t> tmpSeq{0};
@@ -511,12 +513,13 @@ bool writeAtomicNoReparse(const std::wstring& path, std::string_view payload, co
             tmp.c_str(),
             GENERIC_WRITE,
             0,
-            mediumOnly ? &labelled : nullptr,
+            useLabel ? &labelled : nullptr,
             CREATE_NEW,
             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
             nullptr);
         if (f != INVALID_HANDLE_VALUE) break;
-        if (GetLastError() != ERROR_FILE_EXISTS) break;
+        // Saving matters more than the label: try without it before giving up.
+        if (GetLastError() != ERROR_FILE_EXISTS && !std::exchange(useLabel, false)) break;
     }
     if (f == INVALID_HANDLE_VALUE) {
         if (err) *err = std::string("Could not create temporary ") + label;
