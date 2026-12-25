@@ -138,7 +138,7 @@ int main() {
     state.net.peers.push_back(viewerPeer);
 
     state.directCfg.enabled = true;
-    state.directCfg.token = "A3K9M7";
+    state.directCfg.token = "0123456789ABCDEFGHJKMNPQRS";
 
     std::atomic<bool> trustedProxy{true};
     state.tailscaleProxyVerifier = [&](int, int) { return trustedProxy.load(); };
@@ -305,6 +305,43 @@ int main() {
                                           "{}");
         if (rRemoteSettings.status != 403) {
             std::fprintf(stderr, "FAIL: remote /api/settings status=%d\n", rRemoteSettings.status);
+            rc = 1;
+            break;
+        }
+
+        // 7. Idle and half-sent connections filling every worker do not lock the owner out.
+        std::vector<SOCKET> hogs;
+        for (int i = 0; i < 80; ++i) {
+            SOCKET fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+            sockaddr_in addr{};
+            addr.sin_family = AF_INET;
+            addr.sin_port = htons(static_cast<uint16_t>(mainPort));
+            inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+            if (connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+                closesocket(fd);
+                continue;
+            }
+            if (i % 2) send(fd, "GET / HT", 8, 0);
+            hogs.push_back(fd);
+        }
+        Sleep(300);
+        auto rCrowded = rawRequest(mainPort, "GET", "/api/peers", state.localHost,
+                                   {{"X-TailRemote-Local", state.localKey}});
+        const size_t opened = hogs.size();
+        for (SOCKET fd : hogs) closesocket(fd);
+        if (opened < 70 || rCrowded.status != 200) {
+            std::fprintf(stderr, "FAIL: crowded server opened=%zu status=%d\n", opened, rCrowded.status);
+            rc = 1;
+            break;
+        }
+
+        // 8. Wrong Direct Network tokens are rate limited.
+        const std::string directHost = "127.0.0.1:" + std::to_string(directPort);
+        int limitedAt = 0;
+        for (int i = 1; i <= 8 && !limitedAt; ++i)
+            if (rawRequest(directPort, "GET", "/t/WRONG", directHost).status == 429) limitedAt = i;
+        if (limitedAt != 6) {
+            std::fprintf(stderr, "FAIL: direct rate limit at attempt %d\n", limitedAt);
             rc = 1;
             break;
         }

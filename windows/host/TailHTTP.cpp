@@ -430,7 +430,7 @@ bool Server::staticFile(const std::string& path, Response& res) const {
     return res.file(file, it == types.end() ? "application/octet-stream" : it->second);
 }
 
-void Server::serve(SOCKET s, std::string peer, int port) {
+void Server::serve(SOCKET s, uint64_t id, std::string peer, int port) {
     Input input{s, {}, {}};
     for (;;) {
         Request req;
@@ -440,6 +440,10 @@ void Server::serve(SOCKET s, std::string peer, int port) {
         res.stopFlag = &stopping_;
         int status = headers(input, req);
         if (!status) break;
+        {
+            std::lock_guard lock(mutex);
+            slots.running(id);
+        }
         bool chunked = req.has_header("transfer-encoding");
         bool consumed = !chunked && !req.contentLength;
         auto expect = lower(req.get_header_value("expect"));
@@ -453,11 +457,20 @@ void Server::serve(SOCKET s, std::string peer, int port) {
         if (status != 200) res.status = status;
         else if (!expect.empty() && expect != "100-continue") { res.status = 417; close = true; }
         else if (!pre || pre(req, res) == HandlerResponse::Unhandled) {
+            bool admitted = true;
+            if (res.authorized) {
+                std::lock_guard lock(mutex);
+                admitted = slots.authorize(id, res.client);
+            }
             auto method = req.method == "HEAD" ? "GET" : req.method;
             auto route = std::find_if(routes.begin(), routes.end(), [&](const Route& r){
                 return r.method == method && match(r.path, req);
             });
-            if (route == routes.end()) {
+            if (!admitted) {
+                res.status = 503;
+                res.set_header("Retry-After", "5");
+                close = true;
+            } else if (route == routes.end()) {
                 if (method != "GET" || !staticFile(req.path, res)) res.status = 404;
             } else if (route->stream) route->stream(req, res, read);
             else {
@@ -477,6 +490,8 @@ void Server::serve(SOCKET s, std::string peer, int port) {
         close |= !consumed;
         if (!respond(s, res, req.method == "HEAD", close)) break;
         if (close) { lingerClose(s); break; }
+        std::lock_guard lock(mutex);
+        slots.idle(id);
     }
 }
 Server::Server() {
@@ -528,14 +543,13 @@ void Server::listen_after_bind() {
             }
             break;
         }
-        if (listener == INVALID_SOCKET || workers.size() >= 64) { closesocket(s); continue; }
-        if (acceptFilter) {
-            char from[NI_MAXHOST];
-            if (getnameinfo(reinterpret_cast<const sockaddr*>(&addr), len, from, sizeof(from), nullptr, 0,
-                            NI_NUMERICHOST) || !acceptFilter(from)) {
-                closesocket(s);
-                continue;
-            }
+        if (listener == INVALID_SOCKET) { closesocket(s); continue; }
+        char host[NI_MAXHOST], service[NI_MAXSERV];
+        if (getnameinfo(reinterpret_cast<const sockaddr*>(&addr), len, host, sizeof(host),
+                        service, sizeof(service), NI_NUMERICHOST | NI_NUMERICSERV) ||
+            (acceptFilter && !acceptFilter(host))) {
+            closesocket(s);
+            continue;
         }
         BOOL nodelay = TRUE;
         (void)setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof(nodelay));
@@ -545,15 +559,19 @@ void Server::listen_after_bind() {
             closesocket(s);
             continue;
         }
-        insertUnique(workers, s);
-        std::thread([this, s, addr, len]{
-            char host[NI_MAXHOST], port[NI_MAXSERV];
-            if (!getnameinfo(reinterpret_cast<const sockaddr*>(&addr), len, host, sizeof(host),
-                             port, sizeof(port), NI_NUMERICHOST | NI_NUMERICSERV))
-                serve(s, host, std::atoi(port));
+        const View address(host);
+        const bool loopback = address == "::1" || address.starts_with("127.") ||
+                              address.starts_with("::ffff:127.");
+        const auto admission = slots.admit(loopback ? View{} : address);
+        if (admission.evict) closeWorker(*admission.evict);
+        if (!admission.id) { closesocket(s); continue; }
+        workers.emplace_back(admission.id, s);
+        std::thread([this, s, id = admission.id, peer = std::string(host), port = std::atoi(service)]{
+            serve(s, id, peer, port);
             std::lock_guard finished(mutex);
             closesocket(s);
-            std::erase(workers, s);
+            std::erase_if(workers, [&](const auto& w) { return w.first == id; });
+            slots.remove(id);
             done.notify_all();
         }).detach();
     }
@@ -563,7 +581,12 @@ void Server::stop() {
     std::lock_guard lock(mutex);
     stopping_.store(true, std::memory_order_release);
     if (listener != INVALID_SOCKET) { closesocket(listener); listener = INVALID_SOCKET; }
-    for (auto s : workers) {
+    for (const auto& worker : workers) closeWorker(worker.first);
+}
+// Caller holds `mutex`. The worker still owns the socket and closes it.
+void Server::closeWorker(uint64_t id) {
+    for (const auto& [worker, s] : workers) {
+        if (worker != id) continue;
         shutdown(s, SD_BOTH);
         // Winsock can leave a synchronous recv pending after SD_RECEIVE.
         CancelIoEx(reinterpret_cast<HANDLE>(s), nullptr);

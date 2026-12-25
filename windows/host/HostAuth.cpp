@@ -205,6 +205,7 @@ void registerTailnetAuth(http::Server& server, HostState& state) {
         bool hostLocal = state.local(r);
         auto host = r.get_header_value("Host");
         bool allowed = hostLocal;
+        std::string client;  // Empty for the local tray and panel.
         if (!allowed && !state.test && !r.has_header("Tailscale-Funnel-Request")) {
             const bool proxyOk = state.tailscaleProxyVerifier
                 ? state.tailscaleProxyVerifier(r.remote_port, state.port)
@@ -214,6 +215,7 @@ void registerTailnetAuth(http::Server& server, HostState& state) {
                 if (host == state.net.authority && !host.empty()) {
                     auto ip = peerIP(r);
                     if (!ip.empty()) {
+                        client = ip;
                         if (std::find(state.net.selfIps.begin(), state.net.selfIps.end(), ip) != state.net.selfIps.end()) {
                             allowed = true;
                         } else {
@@ -232,6 +234,8 @@ void registerTailnetAuth(http::Server& server, HostState& state) {
         if (!checkBodyLimit(r, res)) {
             return http::Server::HandlerResponse::Handled;
         }
+        res.authorized = true;
+        res.client = client;
         return http::Server::HandlerResponse::Unhandled;
     });
 }
@@ -363,6 +367,11 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
                 replyAuthError(res, "Too many failed attempts. Try again in a minute.", 429, retryAfter);
                 return http::Server::HandlerResponse::Handled;
             }
+        }
+
+        if (cookieAuth) {
+            res.authorized = true;
+            res.client = peer;
         }
 
         if (r.path.starts_with("/api/")) {
