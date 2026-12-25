@@ -1,6 +1,7 @@
 #pragma once
 #include "HttpClient.h"
 #include "I18n.h"
+#include "LanApproval.h"
 #include "SettingsStore.h"
 #include "Tailnet.h"
 #include <windows.h>
@@ -106,7 +107,14 @@ inline tv::JsonDoc request(const tv::http::Connection &connection, const wchar_t
     opts.maxBytes = 2 * 1024 * 1024;
     auto resp = connection.send(opts);
     if (!resp.transportOk) return fail("host unavailable");
-    if (resp.status != 200) return fail("host request failed");
+    if (resp.status != 200) {
+        // The host says why in "error".
+        if (errOut) {
+            auto doc = tv::JsonDoc::parse(resp.body);
+            *errOut = doc ? doc.root().str("error", "host request failed") : std::string("host request failed");
+        }
+        return {};
+    }
     if (resp.truncated) return fail("invalid response");
     auto doc = tv::JsonDoc::parse(resp.body);
     if (!doc) return fail("invalid response");
@@ -167,9 +175,16 @@ inline std::optional<std::wstring> updateDirect(const std::string &payload) {
     auto conn = tv::http::connectDirect(L"127.0.0.1", apiPort(), 2000, 2000, 2000, 4000);
     if (!conn) return L"Host unavailable";
     std::string err;
-    if (!request(conn, L"/api/direct", payload, &err))
-        return wide(err.empty() ? "host request failed" : err);
-    return std::nullopt;
+    if (request(conn, L"/api/direct", payload, &err))
+        return std::nullopt;
+    // Under the Remote Unlock service, turning LAN mode on asks for an administrator.
+    if (err == tv::lan::kNeedsApproval && tv::lan::requestApproval()) {
+        conn = tv::http::connectDirect(L"127.0.0.1", apiPort(), 2000, 2000, 2000, 4000);
+        err.clear();
+        if (conn && request(conn, L"/api/direct", payload, &err))
+            return std::nullopt;
+    }
+    return wide(err.empty() ? "host request failed" : err);
 }
 inline std::optional<std::vector<Peer>> discover(bool refresh = false) {
     const wchar_t *path = refresh ? L"/api/peers?refresh=1" : L"/api/peers";

@@ -3,6 +3,8 @@
 #include "DirectNetwork.h"
 #include "HttpClient.h"
 #include "I18n.h"
+#include "LanApproval.h"
+#include "Service.h"
 #include "SettingsStore.h"
 #include "Tailnet.h"
 #include "WakeOnLAN.h"
@@ -168,6 +170,12 @@ int runDirect(const std::vector<std::string>& args) {
     }
 
     auto res = localApi(L"POST", L"/api/direct", payloadDoc.dump(), 10000);
+    if (res.status == 403 && res.body.find(lan::kNeedsApproval) != std::string::npos) {
+        std::fputs("Turning on LAN mode needs administrator approval...\n", stdout);
+        std::fflush(stdout);
+        if (!lan::requestApproval()) return fail("Administrator approval was not given.");
+        res = localApi(L"POST", L"/api/direct", payloadDoc.dump(), 10000);
+    }
     if (res.status == 0) {
         if (!isHostNotRunningError(res.winHttpError)) {
             return fail(res.winHttpError == ERROR_WINHTTP_TIMEOUT
@@ -187,6 +195,9 @@ int runDirect(const std::vector<std::string>& args) {
             cfg.token = generateDirectToken(&tokErr);
             if (cfg.token.empty()) return fail(tokErr.empty() ? "Failed to generate random token" : tokErr);
         }
+        // The Remote Unlock host will not start LAN mode without this.
+        if (setEnabled && *setEnabled && serviceInstalled() && !lan::approved() && !lan::requestApproval())
+            return fail("Administrator approval was not given.");
         std::string saveErr;
         if (!saveDirectConfig(cfg, &saveErr)) {
             return fail(saveErr.empty() ? "Could not save Direct Network settings." : saveErr);

@@ -72,7 +72,7 @@ STAGE="$(mktemp -d "${TMPDIR:-/tmp}/tailremote-stage.XXXXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 BUNDLE="$STAGE/TailRemote"
 mkdir -p "$BUNDLE"
-cp "$BUILD/TailRemote.exe" "$BUILD/tailremote.com" "$BUNDLE/"
+cp "$BUILD/TailRemote.exe" "$BUILD/TailRemoteNet.exe" "$BUILD/tailremote.com" "$BUNDLE/"
 cp -R "$ROOT/web" "$BUNDLE/Web"
 rm -f "$BUNDLE/Web/icon-180.png"
 python3 "$ROOT/scripts/minify-web.py" "$BUNDLE/Web"
@@ -93,10 +93,10 @@ cmake --build "$BUILD" --parallel "$JOBS" --target TailRemote.Setup
 cp "$BUILD/TailRemote.Setup.exe" "$SETUP"
 
 python3 "$ROOT/scripts/verify-windows-binaries.py" --version "$VERSION" --payload "$PAYLOAD" \
-    "$BUILD/TailRemote.exe" "$BUILD/tailremote.com" "$SETUP"
+    "$BUILD/TailRemote.exe" "$BUILD/TailRemoteNet.exe" "$BUILD/tailremote.com" "$SETUP"
 
-echo "Binaries:  $BUILD/TailRemote.exe  $BUILD/tailremote.com"
+echo "Binaries:  $BUILD/TailRemote.exe  $BUILD/TailRemoteNet.exe  $BUILD/tailremote.com"
 echo "Zip:       $ZIP"
 echo "Setup:     $SETUP"
-echo "Sizes (bytes): app $(stat -c %s "$BUNDLE/TailRemote.exe"), web $(find "$BUNDLE/Web" -type f -printf '%s\n' |
+echo "Sizes (bytes): app $(stat -c %s "$BUNDLE/TailRemote.exe"), network process $(stat -c %s "$BUNDLE/TailRemoteNet.exe"), web $(find "$BUNDLE/Web" -type f -printf '%s\n' |
     awk '{n += $1} END {print n}'), zip $(stat -c %s "$ZIP"), setup $(stat -c %s "$SETUP") (soft budget 500000)"

@@ -4,6 +4,7 @@
 #include <shlobj.h>
 #include <algorithm>
 #include <thread>
+#include <vector>
 
 namespace tv {
 namespace {
@@ -86,7 +87,27 @@ bool tailscale(std::wstring args, std::string& output, std::string& err, Tailnet
     si.hStdOutput = writer.h;
     PROCESS_INFORMATION pi{};
     auto cmd = L"\"" + exe + L"\" " + args;
-    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+    // Name the handles to inherit: the host holds pipes to its sandboxed network
+    // process that no other child may receive.
+    HANDLE inherit[2] = {writer.h, discard.h};
+    const DWORD inheritCount = discard.h && discard.h != INVALID_HANDLE_VALUE ? 2 : 1;
+    SIZE_T attrSize = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &attrSize);
+    std::vector<BYTE> attrBytes(attrSize);
+    STARTUPINFOEXW ex{};
+    ex.StartupInfo = si;
+    ex.StartupInfo.cb = sizeof(ex);
+    ex.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attrBytes.data());
+    if (!attrSize || !InitializeProcThreadAttributeList(ex.lpAttributeList, 1, 0, &attrSize))
+        return fail(TailnetErrKind::Fatal, "Cannot start Tailscale");
+    struct AttrGuard {
+        LPPROC_THREAD_ATTRIBUTE_LIST list;
+        ~AttrGuard() { DeleteProcThreadAttributeList(list); }
+    } attrGuard{ex.lpAttributeList};
+    if (!UpdateProcThreadAttribute(ex.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit,
+                                   inheritCount * sizeof(HANDLE), nullptr, nullptr) ||
+        !CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE,
+                        CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &ex.StartupInfo, &pi))
         return fail(TailnetErrKind::Fatal, "Cannot start Tailscale");
     Handle proc{pi.hProcess}, thread{pi.hThread};
     CloseHandle(writer.h); writer.h = nullptr;

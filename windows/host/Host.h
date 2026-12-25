@@ -3,6 +3,7 @@
 #include <functional>
 #include <string>
 namespace tv {
+class HostNetwork;  // net/HostNetwork.h
 // Explicit fixture options are honored only by serve(test=true).
 struct HostTestOptions {
     int port = 0;
@@ -10,7 +11,12 @@ struct HostTestOptions {
     std::wstring transferDirectory;
     std::wstring localKeyPath;
     std::function<void(int)> listening;
+    // Apply the access policy of an installed host (net/HostPolicy.h).
+    bool enforceAccessPolicy = false;
+    // Stands in for the administrator's LAN mode approval (LanApproval.h).
+    std::function<bool()> lanApproved;
 };
-bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow = nullptr, const char* testOutput = nullptr,
+// `network` provides the listeners: sandboxNetwork() everywhere.
+bool serve(HostNetwork& network, bool test, std::atomic_bool& quitting, void* fixtureWindow = nullptr, const char* testOutput = nullptr,
            const HostTestOptions* options = nullptr, std::string* errOut = nullptr);
 }

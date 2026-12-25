@@ -2,6 +2,9 @@
 #include "HostInternal.h"
 #include "NetPolicy.h"
 #include "WinFs.h"
+#include "net/HostPolicy.h"
+#include <ws2tcpip.h>
+#include <array>
 #include <iphlpapi.h>
 #include <tlhelp32.h>
 #include <winsvc.h>
@@ -166,6 +169,48 @@ bool isLoopbackPeerSystemTailscaled(int clientPort, int serverPort) {
     return imageOk && isSystem;
 }
 
+// Whether `text` is loopback or an address of one of this machine's adapters.
+// Anything that cannot be determined counts as this machine: the answer only
+// ever takes rights away.
+bool isThisMachine(std::string_view text) {
+    if (const auto zone = text.find('%'); zone != std::string_view::npos) text = text.substr(0, zone);
+    const std::string address(text);
+    std::array<uint8_t, 16> wanted{};
+    int family = AF_INET;
+    if (inet_pton(AF_INET, address.c_str(), wanted.data()) != 1) {
+        family = AF_INET6;
+        if (inet_pton(AF_INET6, address.c_str(), wanted.data()) != 1) return true;
+        if (IN6_IS_ADDR_V4MAPPED(reinterpret_cast<const IN6_ADDR*>(wanted.data()))) {
+            family = AF_INET;
+            std::memcpy(wanted.data(), wanted.data() + 12, 4);
+        }
+    }
+    const size_t length = family == AF_INET ? 4 : 16;
+    if (family == AF_INET && wanted[0] == 127) return true;
+    if (family == AF_INET6 && IN6_IS_ADDR_LOOPBACK(reinterpret_cast<const IN6_ADDR*>(wanted.data()))) return true;
+    ULONG size = 32 * 1024;
+    std::vector<uint8_t> buffer;
+    ULONG result = ERROR_BUFFER_OVERFLOW;
+    for (int i = 0; i < 4 && result == ERROR_BUFFER_OVERFLOW; ++i) {
+        buffer.resize(size);
+        result = GetAdaptersAddresses(AF_UNSPEC,
+                                      GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER,
+                                      nullptr, reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data()), &size);
+    }
+    if (result != ERROR_SUCCESS) return true;
+    for (auto* adapter = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data()); adapter; adapter = adapter->Next) {
+        for (auto* entry = adapter->FirstUnicastAddress; entry; entry = entry->Next) {
+            const sockaddr* sa = entry->Address.lpSockaddr;
+            if (!sa || sa->sa_family != family) continue;
+            const void* bytes = family == AF_INET
+                ? static_cast<const void*>(&reinterpret_cast<const sockaddr_in*>(sa)->sin_addr)
+                : static_cast<const void*>(&reinterpret_cast<const sockaddr_in6*>(sa)->sin6_addr);
+            if (std::memcmp(bytes, wanted.data(), length) == 0) return true;
+        }
+    }
+    return false;
+}
+
 bool checkBodyLimit(const Req& r, Res& res) {
     if (r.method == "GET" || r.method == "HEAD" || r.path == "/api/files/upload") return true;
     if (r.has_header("Transfer-Encoding") && !trim(r.get_header_value("Transfer-Encoding")).empty()) {
@@ -205,6 +250,7 @@ void registerTailnetAuth(http::Server& server, HostState& state) {
         bool hostLocal = state.local(r);
         auto host = r.get_header_value("Host");
         bool allowed = hostLocal;
+        bool fromSelf = false;  // Through this machine's own tailnet address.
         std::string client;  // Empty for the local tray and panel.
         if (!allowed && !state.test && !r.has_header("Tailscale-Funnel-Request")) {
             const bool proxyOk = state.tailscaleProxyVerifier
@@ -218,6 +264,7 @@ void registerTailnetAuth(http::Server& server, HostState& state) {
                         client = ip;
                         if (std::find(state.net.selfIps.begin(), state.net.selfIps.end(), ip) != state.net.selfIps.end()) {
                             allowed = true;
+                            fromSelf = true;
                         } else {
                             for (const auto& p : state.net.peers)
                                 if (std::find(p.ips.begin(), p.ips.end(), ip) != p.ips.end()) {allowed = true; break;}
@@ -230,6 +277,18 @@ void registerTailnetAuth(http::Server& server, HostState& state) {
             (r.method != "GET" && r.method != "HEAD" && r.get_header_value("Origin") != (hostLocal ? "http://" : "https://") + host)) {
             replyError(res, "Private same-origin connection required", 403);
             return http::Server::HandlerResponse::Handled;
+        }
+        // A program running as the user here holds the local key and can use the
+        // machine's tailnet address. Neither may reach the desktop.
+        if (state.enforceAccessPolicy) {
+            if (hostLocal && !policy::localKeyMayUse(r.method, r.path)) {
+                replyError(res, "The local management key cannot control this computer.", 403);
+                return http::Server::HandlerResponse::Handled;
+            }
+            if (fromSelf && !policy::thisMachineMayUse(r.method, r.path)) {
+                replyError(res, "Open TailRemote from another tailnet device", 403);
+                return http::Server::HandlerResponse::Handled;
+            }
         }
         if (!checkBodyLimit(r, res)) {
             return http::Server::HandlerResponse::Handled;
@@ -267,6 +326,13 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
         const bool isHTTPS = false;
         const std::string origin = "http://" + host;
         const std::string peer = directPeerIP(r);
+        // Signing in from this machine is harmless; controlling it is not.
+        if (state.enforceAccessPolicy && !policy::thisMachineMayUse(r.method, r.path) &&
+            !(r.method == "POST" && r.path == "/api/auth") &&
+            (state.ownAddress ? state.ownAddress(r.remote_addr) : isThisMachine(r.remote_addr))) {
+            replyError(res, "Open TailRemote from another device", 403);
+            return http::Server::HandlerResponse::Handled;
+        }
 
         if (r.method == "GET" && (r.path.starts_with("/T/") || r.path.starts_with("/t/"))) {
             const std::string pathToken = r.path.substr(3);
@@ -394,9 +460,8 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
 
     srv.Post("/api/auth", [&](const Req& r, Res& res) {
         const std::string peer = directPeerIP(r);
-        auto bodyDoc = JsonDoc::parse(r.body);
-        auto body = bodyDoc.root();
-        const bool validBody = body.isObject() && body["token"].isString();
+        std::string candidate;
+        const bool validBody = policy::readTokenBody(r.body, candidate);
         if (!validBody) {
             int retryAfter = 0;
             {
@@ -412,7 +477,7 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
         }
         int retryAfter = 0;
         std::string matchedToken;
-        const auto outcome = attemptDirectTokenAuth(mutex, directCfg, authFailures, peer, trim(body.str("token")),
+        const auto outcome = attemptDirectTokenAuth(mutex, directCfg, authFailures, peer, trim(candidate),
                                                     retryAfter, matchedToken);
         if (outcome == DirectAuthResult::RateLimited) {
             replyAuthError(res, "Too many failed attempts. Try again in a minute.", 429, retryAfter);

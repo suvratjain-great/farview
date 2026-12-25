@@ -268,8 +268,11 @@ bool firewallLocalPortsMatch(std::wstring_view actual, std::wstring_view expecte
 
 bool ensureFirewallRules(const std::wstring& programPath, std::optional<uint16_t> directTcpPort) {
     if (!isProcessElevated()) return false;
-    std::wstring target = fs::normalize(programPath.empty() ? currentExePath() : programPath);
-    if (target.empty()) return false;
+    // The rules name the program that listens: the network process installed
+    // beside the one given. The host itself takes no inbound connections.
+    const std::wstring host = programPath.empty() ? currentExePath() : programPath;
+    if (host.empty()) return false;
+    const std::wstring target = fs::normalize(fs::join(fs::parentPath(host), L"TailRemoteNet.exe"));
 
     uint16_t tcpPort = 0;
     if (directTcpPort.has_value()) {

@@ -2,6 +2,8 @@
 #include "Host.h"
 #include "HostInternal.h"
 #include "NetPolicy.h"
+#include "LanApproval.h"
+#include "ServiceIdentity.h"
 #include "mdns/DirectMdns.h"
 #include "DisplayModes.h"
 #include "Firewall.h"
@@ -74,7 +76,7 @@ void registerPeersRoute(http::Server& server, HostState& state) {
 } // namespace host_detail
 using namespace host_detail;
 
-bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const char* testOutput,
+bool serve(HostNetwork& network, bool test, std::atomic_bool& quitting, void* fixtureWindow, const char* testOutput,
            const HostTestOptions* options, std::string* errOut) {
     if (!test) options = nullptr;
     auto web = options && !options->webDirOverride.empty() ? options->webDirOverride : fs::join(executableDirectory(), L"Web");
@@ -106,14 +108,25 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         }
     } localKeyCleanup{persistLocalKey, state.localKey, localKeyOverride};
     state.web = std::move(web);
+    state.network = &network;
+    state.enforceAccessPolicy = !test || (options && options->enforceAccessPolicy);
+    if (options && options->lanApproved) state.lanApproved = options->lanApproved;
+    else if (!test && runningAsSystem()) state.lanApproved = lan::approved;
     state.directCfg = test ? DirectConfig{} : loadDirectConfig();
+    // An approval lasts only while LAN mode stays on.
+    if (!test && !state.directCfg.enabled && runningAsSystem()) lan::setApproved(false);
+    if (state.directCfg.enabled && !state.lanApproved()) {
+        // settings.json alone cannot turn LAN mode on under the service.
+        state.directCfg.enabled = false;
+        state.directError = lan::kNeedsApproval;
+    }
     if (!test && state.directCfg.enabled && state.directCfg.token.empty()) {
         state.directCfg.token = generateDirectToken();
         if (!state.directCfg.token.empty()) saveDirectConfig(state.directCfg);
     }
     state.restorePending = state.physicalModes;
 
-    http::Server server;
+    http::Server server(network.transport(false));
     if (!server.wsaOk()) {
         if (errOut) *errOut = "Winsock initialization failed";
         return false;
@@ -263,6 +276,8 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             return requestElevatedFirewallSync();
         };
         if (!next.enabled) {
+            // Turning it off also withdraws the approval.
+            if (persist && runningAsSystem()) lan::setApproved(false);
             if (persist && !saveDirectConfig(next, applyErr)) return false;
             if (directServer) directServer->stop();
             if (directThread.joinable()) directThread.join();
@@ -307,7 +322,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             return directFirewallSynced || !persist;
         }
 
-        auto srv = std::make_unique<http::Server>();
+        auto srv = std::make_unique<http::Server>(network.transport(true));
         if (!srv->wsaOk()) {
             std::string err = "Winsock initialization failed";
             if (applyErr) *applyErr = err;
@@ -315,12 +330,13 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             directError = err;
             return false;
         }
-        srv->set_accept_filter(net::isPrivatePeerAddress);
+        srv->set_private_peers_only(true);
         registerDirectAuth(*srv, state);
         registerCommonRoutes(*srv, true, state);
 
         if (!srv->bind_to_port(options ? "127.0.0.1" : "0.0.0.0", next.port)) {
             std::string err = "Could not bind Direct Network port " + std::to_string(next.port);
+            if (const auto why = srv->bind_error(); !why.empty()) err += ": " + why;
             if (applyErr) *applyErr = err;
             std::lock_guard lock(mutex);
             directError = err;
@@ -405,6 +421,8 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 next.token = generateDirectToken(&tokErr);
                 if (next.token.empty()) return replyError(res, tokErr.empty() ? "Failed to generate random token" : tokErr, 500);
             }
+            if (next.enabled && !state.lanApproved())
+                return replyError(res, lan::kNeedsApproval, 403);
             const bool revokeDirect = (!next.enabled && prev.enabled) || (next.token != prev.token);
             std::string applyErr;
             bool applied = false;
@@ -431,7 +449,8 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     if (state.port == 0) state.port = server.bind_to_any_port("127.0.0.1");
     else if (!server.bind_to_port("127.0.0.1", state.port)) state.port = -1;
     if (state.port <= 0) {
-        if (errOut) *errOut = "TailRemote port is already in use";
+        const std::string why = server.bind_error();
+        if (errOut) *errOut = why.empty() ? "TailRemote port is already in use" : why;
         return false;
     }
     state.localHost = "127.0.0.1:" + std::to_string(state.port);

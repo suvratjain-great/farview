@@ -316,6 +316,24 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
             if (!childExit.at.empty()) payload.set("lastServiceChildExitAt", childExit.at);
         }
         payload.set("version", updater::currentVersion());
+        // Who parses network traffic here, and how it is confined (local only).
+        if (hostLocal && state.network) {
+            auto rows = payload.addArr("networkProcess");
+            for (const auto& info : state.network->processes()) {
+                auto item = rows.pushObj();
+                item.set("name", info.name)
+                    .set("running", info.running)
+                    .set("enforced", info.enforced)
+                    .set("restarts", static_cast<uint64_t>(info.restarts));
+                if (info.running) {
+                    item.set("pid", static_cast<uint64_t>(info.pid))
+                        .set("account", info.account)
+                        .set("integrity", static_cast<uint64_t>(info.integrity))
+                        .set("sandboxTier", info.tier);
+                }
+                if (!info.error.empty()) item.set("lastError", info.error);
+            }
+        }
         writeDirectStatus(payload.addObj("direct"), directCfgSnap, directErrSnap, hostLocal);
         writeLanList(payload.addArr("lan"), localLans);
         if (!cachedPeers.empty()) {
