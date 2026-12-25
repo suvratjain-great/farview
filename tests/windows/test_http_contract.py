@@ -71,7 +71,9 @@ def unused_port():
     with socket.socket() as s:
         s.bind(('127.0.0.1', 0)); return s.getsockname()[1]
 
-class HTTPContract(unittest.TestCase):
+class HostFixture(unittest.TestCase):
+    """One isolated host process per test. Holds no tests itself."""
+    def host_flags(self): return []
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='tailremote-http-')
         self.root = Path(self.tmp.name); self.web = self.root / 'Web'; self.web.mkdir()
@@ -83,7 +85,7 @@ class HTTPContract(unittest.TestCase):
             (self.web / name).write_bytes(('fixture:' + name).encode())
         self.log = open(self.root / 'host.log', 'w')
         self.key_path = self.root / 'local.key'
-        self.proc = subprocess.Popen([str(EXE), str(self.web), str(self.files), str(self.key_path)],
+        self.proc = subprocess.Popen([str(EXE), str(self.web), str(self.files), str(self.key_path), *self.host_flags()],
                                      stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=self.log, text=True)
         self.addCleanup(self.stop_host)
@@ -151,6 +153,7 @@ class HTTPContract(unittest.TestCase):
         r = self.request('/api/files/upload', 'POST', h, body, **kw)
         self.assertEqual(r[0], 200, r)
         return json.loads(r[2])
+class HTTPContract(HostFixture):
     def test_fragmented_headers_sequential_keepalive(self):
         with Wire(self.port) as c:
             for b in self.header(): c.send(bytes([b]))
@@ -432,5 +435,52 @@ class HTTPContract(unittest.TestCase):
         self.assertEqual(self.request('/api/status')[0], 200)
         self.assertEqual(self.request('/api/direct', 'POST', {}, b'{}')[0], 403)
         self.assertEqual(self.post('/api/direct', b'{}')[0], 200)
+
+class AccessPolicy(HostFixture):
+    """The restrictions an installed host places on this machine's own user
+    (windows/host/net/HostPolicy.h) and the LAN mode approval, which the other
+    tests run without. Loopback is one of this machine's addresses, so every
+    Direct request here comes from the machine itself."""
+    def host_flags(self):
+        self.approval = self.root / 'lan-approved'
+        return ['--enforce', f'--lan-approval={self.approval}']
+    def test_local_key_is_management_only(self):
+        for path in ['/api/status', '/api/device', '/api/peers']:
+            self.assertEqual(self.request(path)[0], 200, path)
+        for path, method in [('/api/clipboard', 'GET'), ('/api/clipboard', 'POST'), ('/api/offer', 'POST'),
+                             ('/api/drop-target', 'GET'), ('/api/drop-target', 'POST'),
+                             ('/api/control-state', 'POST'), ('/api/files/upload', 'POST'),
+                             ('/api/files/download?token=known', 'GET'),
+                             ('/api/sessions/1/stats', 'GET'), ('/api/sessions/1/stream', 'POST'),
+                             ('/api/sessions/1', 'DELETE'), ('/api/displays/1/mode', 'POST')]:
+            r = self.request(path, method, {'Origin': self.origin})
+            self.assertEqual(r[0], 403, (method, path, r))
+        self.assertEqual(list(self.files.iterdir()), [])
+    def test_lan_mode_waits_for_approval(self):
+        body = json.dumps({'enabled': True, 'port': unused_port()}).encode()
+        r = self.post('/api/direct', body)
+        self.assertEqual(r[0], 403, r)
+        self.assertEqual(json.loads(r[2])['error'], 'LAN mode needs administrator approval.')
+        self.approval.write_bytes(b'')
+        self.assertEqual(self.post('/api/direct', body)[0], 200)
+    def test_own_address_may_sign_in_but_not_control(self):
+        self.approval.write_bytes(b'')
+        p, token = self.enable(); origin = f'http://127.0.0.1:{p}'
+        signed = self.post('/api/auth', json.dumps({'token': token}).encode(), headers={'Origin': origin}, port=p)
+        self.assertEqual(signed[0], 200, signed)
+        self.assertIn('tr_direct=', signed[1].get('set-cookie', ''))
+        h = {'Cookie': 'tr_direct=' + token, 'Origin': origin}
+        self.assertEqual(self.request('/api/status', headers=h, port=p)[0], 200)
+        for path, method in [('/api/clipboard', 'GET'), ('/api/offer', 'POST'), ('/api/control-state', 'POST'),
+                             ('/api/files/upload', 'POST'), ('/api/files/download?token=known', 'GET')]:
+            r = self.request(path, method, h, port=p)
+            self.assertEqual(r[0], 403, (method, path, r))
+        self.assertEqual(list(self.files.iterdir()), [])
+    def test_auth_body_is_one_plain_token_field(self):
+        self.approval.write_bytes(b'')
+        p, token = self.enable(); headers = {'Origin': f'http://127.0.0.1:{p}'}
+        for body in [b'{"token":"a\\u0041"}', b'{"token":"x","more":1}', b'{"a":1,"token":"x"}', b'[]', b'']:
+            r = self.post('/api/auth', body, headers=headers, port=p)
+            self.assertEqual(r[0], 400, (body, r))
 
 if __name__ == '__main__': unittest.main(verbosity=2)
