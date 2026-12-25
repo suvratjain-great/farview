@@ -14,7 +14,8 @@ __declspec(noinline) TvSehCallResult tv_seh_call_hr(HRESULT (*fn)(void*), void* 
     res.hr = S_OK;
     res.exceptionCode = 0;
     res.caught = 0;
-#ifdef _MSC_VER
+#if defined(_MSC_VER) || defined(__clang__)
+    /* clang needs -fms-extensions for __try; without it this fails to compile. */
     DWORD code = 0;
     __try {
         res.hr = fn(ctx);
@@ -25,7 +26,7 @@ __declspec(noinline) TvSehCallResult tv_seh_call_hr(HRESULT (*fn)(void*), void* 
         res.hr = E_FAIL;
     }
 #else
-    res.hr = fn(ctx);
+#error "no SEH support: the guarded call would be unguarded"
 #endif
     return res;
 }

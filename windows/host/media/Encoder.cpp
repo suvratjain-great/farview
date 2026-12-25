@@ -8,6 +8,7 @@
 #include <objbase.h>
 #include <strmif.h>
 #include <wmcodecdsp.h>
+#include "../SdkGaps.h"
 #include <algorithm>
 #include <cstdio>
 

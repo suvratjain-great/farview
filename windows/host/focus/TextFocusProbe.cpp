@@ -1,6 +1,6 @@
 #include "TextFocusProbe.h"
 #include "media/WgcTrayBridge.h"
-#include <UIAutomation.h>
+#include <uiautomation.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>

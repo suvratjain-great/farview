@@ -8,6 +8,7 @@
 #include "WinFs.h"
 #include <objbase.h>
 #include <wincodec.h>
+#include "SdkGaps.h"
 #include <wrl/client.h>
 #include <algorithm>
 

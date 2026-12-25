@@ -61,6 +61,23 @@ static void testSehInvokeCatchesAndPassesThrough() {
     CHECK(FAILED(thrown.hr));
 }
 
+// The crash the guard exists for: a driver fault, not a raised exception.
+static HRESULT readBadPointer(void* address) {
+    return *static_cast<volatile HRESULT*>(address);
+}
+
+static void testSehCatchesAccessViolation() {
+    const SehCallResult direct = sehCallHr(&readBadPointer, nullptr);
+    CHECK(direct.caught);
+    CHECK(direct.exceptionCode == static_cast<DWORD>(EXCEPTION_ACCESS_VIOLATION));
+
+    const SehCallResult nested = sehInvokeHr([]() -> HRESULT {
+        return readBadPointer(reinterpret_cast<void*>(static_cast<uintptr_t>(8)));
+    });
+    CHECK(nested.caught);
+    CHECK(nested.exceptionCode == static_cast<DWORD>(EXCEPTION_ACCESS_VIOLATION));
+}
+
 struct ThrowingClosable final : ABI::Windows::Foundation::IClosable {
     ULONG refs = 1;
     int closeCalls = 0;
@@ -117,6 +134,7 @@ static void testCloseClosableAndReleaseSurviveExceptions() {
 int main() {
     testSehCatchesMsvcCxxException();
     testSehInvokeCatchesAndPassesThrough();
+    testSehCatchesAccessViolation();
     testCloseClosableAndReleaseSurviveExceptions();
     std::printf("test_wgc_seh: %d checks passed\n", g_checks);
     return 0;

@@ -24,6 +24,17 @@ struct TvSehCallResult {
 TvSehCallResult tv_seh_call_hr(HRESULT (*fn)(void*), void* ctx);
 }
 
+// Not in every SDK's windows.graphics.capture.h.
+namespace tv {
+struct __declspec(uuid("67C0EA62-1F85-5061-925A-239BE0AC09CB")) ICaptureSession5 : public IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE get_MinUpdateInterval(ABI::Windows::Foundation::TimeSpan* value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_MinUpdateInterval(ABI::Windows::Foundation::TimeSpan value) = 0;
+};
+}  // namespace tv
+#ifdef __MINGW32__  // mingw's __uuidof ignores __declspec(uuid)
+__CRT_UUID_DECL(tv::ICaptureSession5, 0x67c0ea62, 0x1f85, 0x5061, 0x92, 0x5a, 0x23, 0x9b, 0xe0, 0xac, 0x09, 0xcb)
+#endif
+
 namespace tv {
 struct SehCallResult {
     HRESULT hr = S_OK;
@@ -107,10 +118,6 @@ class GraphicsCapture {
     using ICaptureSession = ABI::Windows::Graphics::Capture::IGraphicsCaptureSession;
     using ICaptureSession2 = ABI::Windows::Graphics::Capture::IGraphicsCaptureSession2;
     using ICaptureSession3 = ABI::Windows::Graphics::Capture::IGraphicsCaptureSession3;
-    struct __declspec(uuid("67C0EA62-1F85-5061-925A-239BE0AC09CB")) ICaptureSession5 : public IInspectable {
-        virtual HRESULT STDMETHODCALLTYPE get_MinUpdateInterval(ABI::Windows::Foundation::TimeSpan* value) = 0;
-        virtual HRESULT STDMETHODCALLTYPE put_MinUpdateInterval(ABI::Windows::Foundation::TimeSpan value) = 0;
-    };
     using IFrameArrivedHandler = ABI::Windows::Foundation::ITypedEventHandler<
         ABI::Windows::Graphics::Capture::Direct3D11CaptureFramePool*, IInspectable*>;
 

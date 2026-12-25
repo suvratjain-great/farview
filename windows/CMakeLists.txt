@@ -18,6 +18,9 @@ endfunction()
 set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(MINGW)
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/MinGW.cmake")
+endif()
 if(MSVC)
   foreach(_flag_var CMAKE_CXX_FLAGS CMAKE_CXX_FLAGS_DEBUG CMAKE_CXX_FLAGS_RELEASE CMAKE_CXX_FLAGS_RELWITHDEBINFO CMAKE_CXX_FLAGS_MINSIZEREL)
     string(REGEX REPLACE "(^| )[/-]EH[ascr-]+" "" ${_flag_var} "${${_flag_var}}")
@@ -95,13 +98,13 @@ target_compile_options(rtc PUBLIC /utf-8)
 target_link_libraries(rtc PUBLIC media tailrtc ws2_32 iphlpapi avrt
   ole32 oleaut32 crypt32 bcrypt advapi32 shell32 user32 gdi32 shlwapi uuid mf mfplat mfuuid d3dcompiler dwmapi winmm wtsapi32)
 
+# Keep /Ob1 on hot per-frame / per-packet TUs; compile cold control-plane TUs with /Ob0 for size.
+set(_tv_hot_tus
+  DesktopCapture.cpp DesktopColor.cpp Encoder.cpp EncoderFrame.cpp TailOpus.c
+  tailrtc_crypto.c tailrtc_send.c
+  srtp_wrap.c rtp_rtcp.c bwe.c tailrtc_media.c tailrtc_transport.c sctp_data.c
+)
 if(MSVC)
-  # Keep /Ob1 on hot per-frame / per-packet TUs; compile cold control-plane TUs with /Ob0 for size.
-  set(_tv_hot_tus
-    DesktopCapture.cpp DesktopColor.cpp Encoder.cpp EncoderFrame.cpp TailOpus.c
-    tailrtc_crypto.c tailrtc_send.c
-    srtp_wrap.c rtp_rtcp.c bwe.c tailrtc_media.c tailrtc_transport.c sctp_data.c
-  )
   foreach(_tgt media rtc tailrtc)
     get_target_property(_src_dir ${_tgt} SOURCE_DIR)
     get_target_property(_srcs ${_tgt} SOURCES)
@@ -317,4 +320,8 @@ if(TAILREMOTE_BUILD_TESTS)
       target_compile_options(${_tv_test} PRIVATE /utf-8)
     endforeach()
   endif()
+endif()
+
+if(MINGW)
+  tv_mingw_finish()
 endif()
