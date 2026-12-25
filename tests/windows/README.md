@@ -7,30 +7,30 @@ transfer directory, in-memory Direct settings, and auth-rate-limit state. Direct
 are also bound to loopback. Occupied-port reservations use Windows
 `SO_EXCLUSIVEADDRUSE` to forbid wildcard/specific-address sharing. The
 launcher stops cooperatively over stdin. Only its own process may be killed on a
-shutdown timeout. The installed TailRemote service is never controlled.
+shutdown timeout. The installed Farview service is never controlled.
 
 From the repository root, in PowerShell:
 
 ```powershell
-cmake -S windows -B "$env:LOCALAPPDATA\TailRemoteBuild-tailrtc\build-x64" -A x64 -DTAILREMOTE_HTTP_TESTS=ON
-cmake --build "$env:LOCALAPPDATA\TailRemoteBuild-tailrtc\build-x64" --config Release --target TailRemote tailremote-http-test -j 4
+cmake -S windows -B "$env:LOCALAPPDATA\FarviewBuild-tailrtc\build-x64" -A x64 -DFARVIEW_HTTP_TESTS=ON
+cmake --build "$env:LOCALAPPDATA\FarviewBuild-tailrtc\build-x64" --config Release --target Farview farview-http-test -j 4
 python tests/windows/test_http_contract.py
 ```
 
 The fixture runs the same two processes as the product: it starts
-`TailRemoteNet.exe` from the build directory, so build that target too (it is a
+`FarviewNet.exe` from the build directory, so build that target too (it is a
 dependency of the test target). The fixture alone accepts an unsandboxed network
 process, and only under Wine (`sandbox_advisory.cpp`); on Windows the sandbox is
 enforced as in the product.
 
-An alternate launcher is supported with `--host C:\absolute\path\tailremote-http-test.exe`.
+An alternate launcher is supported with `--host C:\absolute\path\farview-http-test.exe`.
 The tests require Python 3 and the existing Windows build dependencies; no pip
 packages, browser, clipboard changes, capture sessions, or production port are used.
 
 ## Media path through both processes
 
 `rtc-proxy-host.exe` (same CMake option) serves a page from a listener in
-`TailRemoteNet.exe` and answers its WebRTC offer through the tailrtc API carried
+`FarviewNet.exe` and answers its WebRTC offer through the tailrtc API carried
 over the pipes, then sends video, audio and data channel traffic:
 
 ```powershell

@@ -1,61 +1,107 @@
-# Security Policy
+# Security
 
-## Security Model
+Farview gives whoever connects full control of the computer: screen, keyboard,
+mouse, clipboard, files and, if you turn it on, the lock screen. Read this before
+installing it.
 
-TailRemote is designed around peer-to-peer, end-to-end encrypted remote access:
+Farview is a modified version of [TailRemote](https://github.com/LewisOrton/tailremote)
+by Lewis Orton. It has not had an independent security audit, the Windows host has
+never run on real Windows, and the Linux host has never run on a real Wayland
+desktop. In particular, none of the Windows sandboxing below has been confirmed on
+real Windows; [docs/WINDOWS-CHECKLIST.md](docs/WINDOWS-CHECKLIST.md) says how.
 
-- **Tailscale mode (default)**: All signaling and media run directly over your private Tailscale WireGuard tailnet via Tailscale Serve HTTPS (`7443`) and WebRTC DTLS/SRTP, with no third-party relay servers and no TailRemote account.
-- **Direct Mode (LAN / VPN)**: Serves the web UI, authentication, and signaling over plain HTTP (no built-in TLS) using a host-generated access token, per-IP rate limiting, and `HttpOnly`/`SameSite` session cookies, with WebRTC DTLS/SRTP for media and data. Because HTTP authentication and WebRTC signaling are unencrypted, an active or passive attacker on an untrusted LAN can intercept the access token or session cookie, or perform a man-in-the-middle attack on signaling SDP (including DTLS fingerprints). Use Direct Mode only on a trusted private LAN or inside an encrypted VPN/mesh tunnel, and never expose the Direct Mode port to the public internet or untrusted networks.
-- **Privileged input (Remote Unlock)**: On macOS, uses a minimal local-only `SMAppService` LaunchDaemon that accepts input only from the authenticated local host process for the active console user. On Windows, runs via a `LocalSystem` Windows Service that launches the host in the active console session for Session 0, lock-screen capture, and SAS (`Ctrl+Alt+Del`) access, and requires a protected admin-only installation directory (such as the standard installer).
-- **Network parsing (Windows)**: The host does not parse network bytes itself. HTTP and the WebRTC stack run in `TailRemoteNet.exe` under a restricted, low-integrity, unprivileged token (LOCAL SERVICE under Remote Unlock) with no fallback, and the host treats what it sends as untrusted. A compromised network process can still do what a signed-in viewer can: it relays the viewers' input and sees their media, clipboard and session credentials. The host still parses the JSON bodies of authenticated requests, replies from peers and the Tailscale CLI.
-- **The PC's own user (Windows)**: The local management key and connections from the machine's own addresses can manage and query the host but cannot reach its screen, input, clipboard or files, and turning LAN mode on under Remote Unlock needs an administrator.
+## Reporting a problem
 
-## Explicitly Out of Scope
+This is a personal fork with no support team and no security address of its own.
+Tell whoever gave you your copy, privately. (If you publish Farview, put your own
+contact here.) Please do not send Farview problems to the TailRemote project
+unless you have reproduced them in unmodified TailRemote.
 
-The following are intentional design boundaries and are not treated as security vulnerabilities:
+Do not post crash dumps or memory dumps publicly: they can hold clipboard
+contents, paths and session credentials.
 
-- **Tailnet peer trust**: In Tailscale mode, access control is delegated to Tailscale ACLs and node sharing. TailRemote is designed for unattended access and intentionally does not add per-session approval prompts or secondary account matching on top of Tailscale.
-- **Direct Mode transport and short codes**: Direct Mode is for trusted LAN/VPN networks only (plain HTTP signaling with a 6-character code and per-source exponential backoff).
-- **Authorized viewer actions**: Once a viewer is authorized to control the remote desktop, normal desktop actions (such as file uploads, clipboard sync, or triggering an official signed host update) are expected behavior, not privilege escalation.
-- **Personal file transfers**: Files transferred between your own devices intentionally omit forced Mark-of-the-Web or quarantine attributes.
-- **Update checks, locale packs, and unsigned test builds**: Periodic update checks contact `https://updates.tailremote.com/latest.json` and non-English web UI locale packs are fetched on demand from `https://dl.tailremote.com` and cached locally (no analytics or user tracking). Self-built or unsigned development builds intentionally skip release signature pinning.
-- **Unverified static/automated scans**: Reports must include a concrete, reproducible proof of concept against a running current release rather than unverified static-analysis or automated checklist output.
+## Who can control a host
 
-## Release Integrity & Privacy
+### Tailscale mode (default)
 
-- Official published releases on `github.com/LewisOrton/tailremote/releases` are built directly from public source on GitHub-hosted Actions runners and ship with SHA-256 checksums (`SHA256SUMS.txt`), GitHub build provenance attestations, and OS code signatures (Apple Developer ID signing and notarization on macOS; Authenticode EV on Windows when signing is configured; unsigned CI or fork builds are for testing only).
-- TailRemote collects zero telemetry, analytics, or user data (aside from standard HTTPS requests to `https://updates.tailremote.com/latest.json` for update checks and `https://dl.tailremote.com` for cached non-English web UI locale packs). All video, audio, and input stays peer-to-peer on your own network.
+- The host listens on this computer only; `tailscale serve` publishes it on your
+  tailnet at HTTPS port 7443. Video, audio and input travel by WebRTC (DTLS/SRTP).
+- **Access control is Tailscale's.** Any device your tailnet lets reach the host
+  can control it. Farview adds no password and no approval prompt. If others are
+  on your tailnet, or you share the machine with them, restrict it with Tailscale
+  access rules.
+- Public Tailscale Funnel requests are refused. The host believes the caller's
+  address only when the local connection really comes from `tailscaled`.
+- A browser on the host itself, opening its own tailnet address, can see status
+  but cannot start a session.
 
-## Supported Versions
+### LAN / VPN mode (off until you turn it on)
 
-Security fixes are released for the latest version of TailRemote.
+- **Plain HTTP, not encrypted.** Someone who can watch or alter the network can
+  take the access token or session cookie, or tamper with the connection setup
+  and read the session. Use it only on a network you trust, or inside a VPN.
+  Never forward its port from the internet.
+- Access needs a random 130-bit token, carried in the link and QR code. Anyone
+  who has the link has control: treat it like a password, and rotate it with
+  `farview direct rotate-token` if it leaks.
+- Only private, link-local and carrier-grade NAT source addresses are accepted.
+  Wrong tokens are rate limited, per address and overall.
+- On Linux, unlocking over plain HTTP is refused. Setting
+  `FARVIEW_ALLOW_PLAINTEXT_UNLOCK=1` overrides this and sends your password in the
+  clear.
 
-| Version | Supported |
-| :--- | :--- |
-| Latest release | Yes |
-| Older releases | No (please update to the latest release) |
+## The privileged parts
 
-## Crash Dump & Diagnostic Privacy
+### Windows
 
-- **Do not attach `.dmp` process/memory dumps or public cloud-drive dump links to public GitHub issues**, as memory dumps may contain private paths, clipboard contents, or session data.
-- For public bug reports, share only redacted `tailremote status` output, `Copy for AI` diagnostics, or plain-text stack traces.
-- If a raw crash dump is requested for investigation, send it privately to **`hello@lewiso.com`** (prefer minimal thread/stack minidumps over full memory dumps). Dumps are deleted immediately after investigation.
+- **Remote unlock** installs a service that runs the host as `SYSTEM` so it can
+  show the lock and UAC screens. It needs the standard installer's admin-only
+  folder. Turn it off if you do not need it.
+- **Network parsing is separated.** HTTP and WebRTC data from the network are
+  parsed by `FarviewNet.exe`, which runs under a restricted, low-integrity token
+  (`LOCAL SERVICE` under Remote unlock) with no unsandboxed fallback. The main
+  host treats what it sends as untrusted. It still parses the JSON bodies of
+  authenticated requests, replies from other hosts and the Tailscale command's
+  output. A compromised network process could still do what a signed-in viewer
+  can, because it relays their input and sees their picture, clipboard and
+  session credentials.
+- **Other programs on the same PC.** The local management key, and connections
+  from the computer's own addresses, can manage and query the host but cannot
+  reach its screen, input, clipboard or files. Turning LAN mode on while Remote
+  unlock is on needs an administrator.
+- The installer adds firewall rules for `FarviewNet.exe`.
 
-## Reporting a Vulnerability
+### Linux
 
-**Please do not report security vulnerabilities through public GitHub issues.**
+- The host runs as your user, not as root. A program already running as you can
+  reach your session with or without Farview.
+- Remote unlock checks your password with PAM, throttles wrong attempts, and then
+  asks logind to unlock your session.
+- **Boot login** (`farview-boot-login`, run with `sudo`) logs you in automatically
+  and locks at once. There is a short window in which the session exists before
+  it is locked. The other tradeoffs are in
+  [linux/README.md](linux/README.md#logging-in-after-a-reboot).
+- Farview does not change the Linux firewall.
 
-Instead, use **[GitHub Private Vulnerability Reporting (Security Advisories)](https://github.com/LewisOrton/tailremote/security/advisories/new)** to send a private report directly to Lewis Orton.
+## Intended behaviour, not vulnerabilities
 
-Please include:
-- A clear description of the vulnerability and potential impact
-- Steps to reproduce or a minimal proof of concept
-- Affected platform (macOS, Windows, Linux / Omarchy, or Web viewer) and TailRemote version
+- Someone allowed to connect can do anything you could do at the computer.
+- Files sent from the viewer are not marked as downloaded from the internet.
 
-I aim to acknowledge reports within 48 hours and coordinate a fix before public disclosure.
+## What Farview contacts
 
-## Security Acknowledgments
+It has no telemetry, no account and no built-in update server. It talks to your
+viewers, to other hosts on your tailnet or LAN (discovery and Wake-on-LAN), and
+to the local Tailscale program. It contacts the internet only when:
 
-Thanks to the following community members for responsibly reporting security improvements:
+- you ask it to install the Windows Virtual Display Driver, which it downloads
+  from that project's GitHub release and checks against a fixed SHA-256;
+- on Linux, you set `FARVIEW_UPDATE_URL` to an update feed you run.
 
-- **v2.3.0**: @ATTILA-KRB, @BenjaminJornet, @gavinmcfall, @imateusdev, @Laertees, @Liam-G, @sancri430-dev, @stilwellj1983, @sudoBrandino
+Tailscale itself has its own network behaviour and privacy policy.
+
+## Releases
+
+There are no official downloads. Builds are not code-signed: run only files you
+built yourself or got from someone you trust. Only the current source is fixed;
+older builds are not patched.

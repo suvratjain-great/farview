@@ -1,6 +1,7 @@
 # One-click connect
 
-Run these on the machine you **sit at**; they create a shortcut that opens the **other**
+Part of Farview, a modified version of TailRemote by Lewis Orton
+([NOTICE.md](../NOTICE.md)). Run these on the machine you **sit at**; they create a shortcut that opens the **other**
 machine in its own app window. The address is the link behind the other machine's QR code.
 
 ```sh
@@ -19,14 +20,14 @@ Options (both): a name, the wake target, broadcast address, browser, shared brow
 windowed (no full screen on first click) and no desktop icon. See `install.sh --help` or the
 header of `Install-Farview.ps1`.
 
-**Wake-on-LAN.** If the machine does not answer, the shortcut runs `tailremote wake` on the
-machine you sit at (it needs TailRemote installed there and to have seen the other machine
-online once). With a MAC address as the wake target and no TailRemote, it sends the magic
+**Wake-on-LAN.** If the machine does not answer, the shortcut runs `farview wake` on the
+machine you sit at (it needs Farview installed there and to have seen the other machine
+online once). With a MAC address as the wake target and no Farview, it sends the magic
 packet itself, which only works on the same network. Tailscale names are used as the wake
 target by default; for a `http://IP:port` address pass one explicitly.
 
 **Stored data.** The address, including the access token of a LAN link, is saved in your user
-profile (`~/.config/farview`, mode 600, or `%LOCALAPPDATA%\Farview`). The shortcut itself does
+profile (`~/.config/farview`, mode 600, or `%LOCALAPPDATA%\Farview\Viewer`). The shortcut itself does
 not contain it.
 
 ## Keyboard capture

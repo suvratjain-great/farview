@@ -1,36 +1,95 @@
-# Windows host
+# Farview Windows host
 
-Install via the single-file `TailRemote-windows-x64-setup.exe` installer (or extract the portable `.zip` and run `TailRemote.exe` in the signed-in desktop session). Install Tailscale, connect it to the tailnet and enable HTTPS (or switch to LAN / VPN mode). The native Win32 panel uses the Windows system libraries. The tray menu opens the panel or quits the host. Use the HTTPS address shown in the panel on another tailnet device.
+Part of Farview, a modified version of TailRemote by Lewis Orton
+([NOTICE.md](../NOTICE.md)).
+
+**This host has never run on real Windows.** It has been cross-compiled on Linux,
+and some of its tests and the silent installer have run under Wine, which cannot
+capture the screen, send input, show the secure desktop or enforce the sandbox.
+Before relying on it, work through
+[docs/WINDOWS-CHECKLIST.md](../docs/WINDOWS-CHECKLIST.md).
+
+## Install and use
+
+Run `Farview-<version>-windows-x64-setup.exe` (or unpack the portable `.zip` and
+run `Farview.exe` in the signed-in session). The files are not code-signed.
+Install Tailscale, sign in, and enable MagicDNS and HTTPS Certificates, or use
+LAN / VPN mode. The panel shows the address to open on the other computer. The
+tray menu opens the panel, shows the About notice and quits the host.
+
+| What | Where |
+| :--- | :--- |
+| Programs | `C:\Program Files\Farview` |
+| Settings | `%LOCALAPPDATA%\Farview`; under Remote unlock also `C:\ProgramData\Farview` |
+| Service | `Farview` ("Farview Remote Unlock Service"), only with Remote unlock on |
+| Event log source | `Farview` |
+| Firewall rules | `Farview (UDP)`, `Farview (TCP)`, and `Farview (LAN ...)` in LAN mode |
+
+The `farview` command has `start`, `stop`, `status`, `url`, `direct`, `display`
+and `wake`; `farview --help` lists the options. Setup accepts `/VERYSILENT`,
+`/SILENT`, `/S`, `/quiet` and `/q`.
 
 ## Two processes
 
-`TailRemote.exe` captures, encodes, injects input, moves files and holds the settings. Everything that arrives from the network (HTTP, STUN/ICE, DTLS, SRTP/RTCP, SCTP, SDP) is parsed by `TailRemoteNet.exe`, which it starts with an unprivileged, low-integrity, write-restricted token and talks to only over inherited pipes. Under Remote Unlock the first runs as SYSTEM and the second as LOCAL SERVICE in session 0. If the second cannot be started that way, nothing is served: there is no in-process fallback. Both files must be installed together. To confirm this on a PC, and to diagnose it, follow [docs/WINDOWS-CHECKLIST.md](../docs/WINDOWS-CHECKLIST.md).
+`Farview.exe` captures, encodes, injects input, moves files and holds the
+settings. What arrives from the network (HTTP, STUN/ICE, DTLS, SRTP/RTCP, SCTP,
+SDP) is parsed by `FarviewNet.exe`, which it starts with a restricted,
+low-integrity token and talks to only over inherited pipes. Under Remote unlock
+the first runs as `SYSTEM` and the second as `LOCAL SERVICE` in session 0. If the
+second cannot be started that way, nothing is served: there is no in-process
+fallback. Both files must be installed together.
 
-## Command-line build
+## Video, audio and displays
 
-Use PowerShell, CMake 3.24+, Visual Studio 2022 C++ Build Tools with the target architecture and a recent Windows 10/11 SDK. The IDE is optional. The build script verifies downloaded SDKs and headers and writes intermediate files under LocalAppData/TailRemoteBuild.
+The code uses Media Foundation for H.264 and hardware HEVC, Desktop Duplication
+(with Windows Graphics Capture as an optional fallback, Windows 10 1903+) and
+WASAPI loopback audio encoded by the in-tree TailOpus. What is available depends
+on the GPU driver and installed media components; Windows N editions need the
+Media Feature Pack. A virtual display needs the third-party
+[Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver):
+on request, Farview downloads a fixed release from GitHub and checks its SHA-256.
+The driver is shared by any program that uses it.
 
-```powershell
-.\windows\build.ps1 -Architecture x64
+## Build
+
+### Cross-build on Linux
+
+```sh
+LLVM_MINGW_ROOT=/path/to/llvm-mingw scripts/cross-build-windows.sh --version 2.5.0
 ```
 
-No MSYS2, MinGW, or FFmpeg toolchain is required - hardware encoding uses native Windows Media Foundation directly with zero third-party DLLs, and media transport uses the in-tree C TailRTC core.
+This builds the programs, `farview.com`, the web files, the portable zip and
+`setup.exe` into `dist/`. It needs [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)
+(UCRT build), CMake 3.24+, Ninja, Python 3 with pip, curl and bzip2. The first
+run downloads the pinned Mbed TLS source and zopfli. The llvm-mingw settings are
+in `cmake/`; declarations missing from mingw-w64 headers are in `host/SdkGaps.h`.
 
-The host advertises hardware H.265 (HEVC Main Level 5.2) alongside H.264 when a low-latency hardware HEVC encoder is verified at startup, and selects the requested or preferred codec at session startup. It samples encoders available on the capture adapter, tests other adapters when the local choices miss the frame deadline, and falls back to H.264 (with software Media Foundation as last resort) when hardware HEVC is unavailable. The browser can receive WASAPI loopback audio via TailOpus (in-tree RFC 6716 CELT encoder). Encoder availability depends on the GPU driver and installed media components. Windows N editions require the appropriate media components. Desktop Duplication provides the main capture path. The optional monitor/window capture fallback uses Windows Graphics Capture interop available from Windows 10 version 1903. In Display, choose a supported physical resolution or match the viewer's pixel dimensions. Windows keeps the current DPI scaling. Restore returns to the original mode, and closing the last viewer restores temporary changes after a three-second grace period. Virtual displays are supported via 1-click guided installation of the open-source Windows Virtual Display Driver (with Cloudflare R2 mirror and SHA-256 verification).
+### On Windows (not run for this fork)
 
-## Cross-build on Linux
+PowerShell, CMake 3.24+, Visual Studio 2022 C++ Build Tools, a Windows 10/11 SDK
+and Python 3:
 
-`scripts/cross-build-windows.sh [--version X.Y.Z] [--tests]` builds the app, `tailremote.com`, web assets, portable zip and `setup.exe` into `dist/` with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) (UCRT build; put its `bin` on `PATH` or set `LLVM_MINGW_ROOT`). It also needs CMake 3.24+, Ninja, Python 3 with pip, curl and bzip2. The first run downloads the pinned Mbed TLS source and zopfli. The C++ runtime is linked statically; the output is not code-signed. The MSVC scripts above are unchanged and remain the upstream release route. llvm-mingw settings live in `windows/cmake/`; declarations missing from mingw-w64 headers are in `host/SdkGaps.h`.
+```powershell
+.\windows\build.ps1 -Architecture x64 -Version 2.5.0    # programs only
+.\windows\release.ps1 -Version 2.5.0                    # also setup.exe and .zip in dist\
+```
 
 ## Tests
 
-Pass `-UnitTests` (or `-Tests`) when building to compile the Windows CTest unit test suite, then run `ctest` from the build directory:
+On Windows:
 
 ```powershell
 .\windows\build.ps1 -Architecture x64 -UnitTests
-ctest --test-dir "$env:LOCALAPPDATA\TailRemoteBuild\build-x64" -C Release --output-on-failure
+ctest --test-dir "$env:LOCALAPPDATA\FarviewBuild\build-x64" -C Release --output-on-failure
 ```
 
-Pass `-HttpTests` to build `tailremote-http-test.exe` for the raw TCP HTTP contract suite in `tests/windows/test_http_contract.py`.
+`-HttpTests` also builds `farview-http-test.exe` for
+[the HTTP contract suite](../tests/windows/README.md), and
+`tests/gui/windows_ui_smoke.ps1` is a panel smoke test for an interactive session.
 
-To run the native Win32 panel UI smoke test in an interactive Windows session, run `tests/gui/windows_ui_smoke.ps1`.
+The cross-build's `--tests` option builds the same test programs on Linux. Under
+Wine, most pass; `test_session_bitrate`, `test_direct_network`,
+`test_privileged_boundaries`, `test_input` and `test_software_pipeline` fail
+there because Wine lacks what they exercise, and `test_peer_discovery` needs
+Windows tools to run. They failed the same way before the rename, so none of
+these has been confirmed on any system.

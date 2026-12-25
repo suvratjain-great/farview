@@ -1,28 +1,39 @@
-# Windows check: the sandboxed network process
+# Windows checklist
 
-The split between `TailRemote.exe` and `TailRemoteNet.exe` was cross-built and
+Farview's Windows host has never run on real Windows. This is the list to work
+through once on a real PC.
+
+The split between `Farview.exe` and `FarviewNet.exe` was cross-built and
 exercised under Wine. Wine cannot enforce any of the confinement and cannot
 capture, send input or show the secure desktop, so **none of the Windows-only
-behaviour below has been run**. Work through it once on a real PC.
+behaviour below has been run**. Keep another way to reach the PC (or sit at it)
+while you do this.
 
 You need: the PC under test (an administrator account), a second device on your
 tailnet with a browser, and about half an hour. Commands are for PowerShell.
 
 ## 1. Install
 
-1. Install the new `setup.exe` over the old version.
-2. Open the panel, sign in to Tailscale as usual, turn **Remote unlock** on and
-   accept the UAC prompt.
-3. Check that both programs are there:
+1. If TailRemote is installed, quit it and preferably uninstall it: both use the
+   same ports.
+2. Run `Farview-<version>-windows-x64-setup.exe`. It is not signed, so expect a
+   SmartScreen warning.
+3. In Tailscale, sign in and make sure HTTPS Certificates are enabled. Open the
+   panel, turn **Remote unlock** on and accept the UAC prompt.
+4. Check that both programs are there:
 
    ```powershell
-   dir "C:\Program Files\TailRemote\TailRemote*.exe"
+   dir "C:\Program Files\Farview\Farview*.exe"
    ```
+
+- [ ] The panel opens and shows an address and QR code.
+- [ ] The tray menu has a *Farview · AGPL-3.0* entry that shows the About notice,
+      and the page's *About* link opens it too.
 
 ## 2. The host's own report
 
 ```powershell
-tailremote status
+farview status
 ```
 
 Expected, under `Host:`:
@@ -43,7 +54,7 @@ Network:  tailnet: pid 1234, account S-1-5-19, integrity 4096, sandbox tier 1
 
 Do not rely only on the program's own word. With
 [Process Explorer](https://learn.microsoft.com/sysinternals/downloads/process-explorer)
-run **as administrator**, find `TailRemoteNet.exe` (add the columns *User Name*,
+run **as administrator**, find `FarviewNet.exe` (add the columns *User Name*,
 *Integrity Level* and *Session*) and open *Properties*:
 
 - [ ] User name `NT AUTHORITY\LOCAL SERVICE`, session `0`.
@@ -51,13 +62,13 @@ run **as administrator**, find `TailRemoteNet.exe` (add the columns *User Name*,
 - [ ] No `BUILTIN\Administrators` group, or only marked *Deny*. No `SYSTEM` group.
 - [ ] Privileges: only `SeChangeNotifyPrivilege`.
 - [ ] It is in a job (*Job* tab), alone, with *Kill on job close*.
-- [ ] `TailRemote.exe --service` and its child `TailRemote.exe` still run as
-      `NT AUTHORITY\SYSTEM`; `TailRemoteNet.exe` is a child of the second one.
+- [ ] `Farview.exe --service` and its child `Farview.exe` still run as
+      `NT AUTHORITY\SYSTEM`; `FarviewNet.exe` is a child of the second one.
 
 Process mitigations:
 
 ```powershell
-$n = Get-Process TailRemoteNet
+$n = Get-Process FarviewNet
 Get-ProcessMitigation -Id $n.Id
 ```
 
@@ -68,13 +79,13 @@ Get-ProcessMitigation -Id $n.Id
 It must be the program that listens:
 
 ```powershell
-Get-NetTCPConnection -State Listen -OwningProcess (Get-Process TailRemoteNet).Id
-Get-NetTCPConnection -State Listen -OwningProcess (Get-Process TailRemote).Id -ErrorAction SilentlyContinue
-Get-NetFirewallApplicationFilter | Where-Object Program -like '*TailRemote*' | Select-Object Program
+Get-NetTCPConnection -State Listen -OwningProcess (Get-Process FarviewNet).Id
+Get-NetTCPConnection -State Listen -OwningProcess (Get-Process Farview).Id -ErrorAction SilentlyContinue
+Get-NetFirewallApplicationFilter | Where-Object Program -like '*Farview*' | Select-Object Program
 ```
 
 - [ ] The first shows `127.0.0.1:17581`. The second shows nothing.
-- [ ] The firewall rules name `TailRemoteNet.exe`.
+- [ ] The firewall rules name `FarviewNet.exe`.
 
 ## 4. Everything still works (from the other device)
 
@@ -95,23 +106,23 @@ Remote unlock, the part that matters most:
 - [ ] Trigger a UAC prompt. You can see it and answer it.
 - [ ] *Send Ctrl+Alt+Del* from the viewer works.
 - [ ] Sign out, then sign in again from the viewer.
-- [ ] Reboot. Connect before anyone signs in, and sign in from the viewer.
+- [ ] Run `tailscale set --unattended`, reboot, connect before anyone signs in,
+      and sign in from the viewer.
 
 ## 5. LAN mode
 
-With Remote unlock on. (If LAN mode was already on when you upgraded, it stays on
-without asking; turn it off first.)
+With Remote unlock on.
 
 1. In the panel, turn LAN / VPN mode on.
    - [ ] A UAC prompt appears. Declining it leaves LAN mode off.
    - [ ] Accepting it turns LAN mode on.
 2. From another device on the LAN, open the address shown.
-   - [ ] Sign in with the passcode; picture, input and files work.
-   - [ ] `tailremote status` shows a second line, `Network:  lan: ...`.
+   - [ ] The link signs you in; picture, input and files work.
+   - [ ] `farview status` shows a second line, `Network:  lan: ...`.
 3. Turn LAN mode off, then on again.
    - [ ] The UAC prompt appears again, and the `lan` line was gone in between.
 
-`tailremote direct` from a terminal behaves the same way.
+`farview direct` from a terminal behaves the same way.
 
 ## 6. What this PC's own user may no longer do
 
@@ -119,26 +130,26 @@ These are deliberate. A program running as you must not be able to reach the
 SYSTEM host's screen or keyboard.
 
 - [ ] On the PC itself, open its own `https://<this-pc>.ts.net:7443`. Status is
-      shown; connecting is refused ("Open TailRemote from another tailnet
+      shown; connecting is refused ("Open Farview from another tailnet
       device").
 - [ ] With the local key, management works and control is refused:
 
   ```powershell
-  $key = Get-Content "$env:LOCALAPPDATA\TailRemote\local.key"
-  curl.exe -i -H "X-TailRemote-Local: $key" http://127.0.0.1:17581/api/status
-  curl.exe -i -H "X-TailRemote-Local: $key" http://127.0.0.1:17581/api/clipboard
+  $key = Get-Content "$env:LOCALAPPDATA\Farview\local.key"
+  curl.exe -i -H "X-Farview-Local: $key" http://127.0.0.1:17581/api/status
+  curl.exe -i -H "X-Farview-Local: $key" http://127.0.0.1:17581/api/clipboard
   ```
 
   The first answers `200`, the second `403`.
-- [ ] The panel, tray menu and `tailremote` commands all still work.
+- [ ] The panel, tray menu and `farview` commands all still work.
 
 ## 7. Failure behaviour
 
 In an administrator PowerShell, with a viewer connected:
 
 ```powershell
-Stop-Process -Name TailRemoteNet -Force
-tailremote status
+Stop-Process -Name FarviewNet -Force
+farview status
 ```
 
 - [ ] The viewer disconnects and can reconnect within a few seconds.
@@ -147,14 +158,14 @@ tailremote status
 Fail closed (put the file back afterwards):
 
 ```powershell
-Stop-Service TailRemote
-Rename-Item "C:\Program Files\TailRemote\TailRemoteNet.exe" TailRemoteNet.off
-Start-Service TailRemote
+Stop-Service Farview
+Rename-Item "C:\Program Files\Farview\FarviewNet.exe" FarviewNet.off
+Start-Service Farview
 Start-Sleep 10
 Get-NetTCPConnection -State Listen -LocalPort 17581 -ErrorAction SilentlyContinue
-Stop-Service TailRemote
-Rename-Item "C:\Program Files\TailRemote\TailRemoteNet.off" TailRemoteNet.exe
-Start-Service TailRemote
+Stop-Service Farview
+Rename-Item "C:\Program Files\Farview\FarviewNet.off" FarviewNet.exe
+Start-Service Farview
 ```
 
 - [ ] Nothing listens on 17581 while the program is missing, and `net.log` says
@@ -162,16 +173,16 @@ Start-Service TailRemote
 
 ## 8. If something fails, send this
 
-1. The output of `tailremote status`.
+1. The output of `farview status`.
 2. `net.log` and `net.log.1`:
-   - with Remote unlock on: `C:\Program Files\TailRemote\`
-   - otherwise: `%LOCALAPPDATA%\TailRemote\`
-3. Event Viewer, *Windows Logs > Application*, source **TailRemote** (Windows may
+   - with Remote unlock on: `C:\Program Files\Farview\`
+   - otherwise: `%LOCALAPPDATA%\Farview\`
+3. Event Viewer, *Windows Logs > Application*, source **Farview** (Windows may
    add "the description for Event ID 1 cannot be found"; the text after it is
    what counts):
 
    ```powershell
-   Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='TailRemote'} -MaxEvents 50 |
+   Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Farview'} -MaxEvents 50 |
      Format-List TimeCreated, Message
    ```
 
@@ -184,7 +195,7 @@ What the common lines mean:
 | :--- | :--- |
 | `network process started: ... sandbox tier 1` | Good. |
 | `sandbox tier N: LogonUser(LocalService) failed` or `CreateRestrictedToken failed` | The token could not be built. |
-| `sandbox tier N: CreateProcessAsUser failed, error 5` | The account cannot read or run `TailRemoteNet.exe` where it is installed. |
+| `sandbox tier N: CreateProcessAsUser failed, error 5` | The account cannot read or run `FarviewNet.exe` where it is installed. |
 | `exited at startup with 0xC0000142` / `0xC0000022` | A DLL could not initialise, or access was denied, under that tier. |
 | `network process: cannot ... socket` / `cannot create a media transport` | The tier blocks networking; the next one is tried. |
 | `refusing to run the network process: ...` | The host's own check of the token failed. It did not run it. |
