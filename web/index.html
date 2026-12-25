@@ -153,14 +153,10 @@
           <div id="connectionSub" class="connectionSub" hidden></div>
           <form id="authForm" class="authForm" hidden>
             <div class="authCode" role="group" aria-labelledby="connectionTitle">
-              <input id="authToken" type="text" aria-label="1 / 6" aria-describedby="connectionTitle authError" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="one-time-code" inputmode="text" required />
-              <input id="authDigit2" type="text" aria-label="2 / 6" aria-describedby="connectionTitle authError" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="one-time-code" inputmode="text" required />
-              <input id="authDigit3" type="text" aria-label="3 / 6" aria-describedby="connectionTitle authError" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="one-time-code" inputmode="text" required />
-              <input id="authDigit4" type="text" aria-label="4 / 6" aria-describedby="connectionTitle authError" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="one-time-code" inputmode="text" required />
-              <input id="authDigit5" type="text" aria-label="5 / 6" aria-describedby="connectionTitle authError" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="one-time-code" inputmode="text" required />
-              <input id="authDigit6" type="text" aria-label="6 / 6" aria-describedby="connectionTitle authError" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="one-time-code" inputmode="text" required />
+              <input id="authToken" type="text" aria-labelledby="connectionTitle" aria-describedby="connectionTitle authError" autocapitalize="characters" autocomplete="one-time-code" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="go" required />
             </div>
             <p id="authError" class="authError" role="alert" hidden></p>
+            <p id="authUnencrypted" class="authWarning" data-i18n="conn.unencrypted" hidden>This connection is not encrypted. Use it only on a network you trust.</p>
           </form>
           <form id="unlockForm" class="authForm" hidden>
             <input id="unlockInput" type="password" data-i18n-placeholder="unlock.password" data-i18n-aria="unlock.password" placeholder="Password" aria-label="Password" aria-describedby="unlockError" autocomplete="current-password" required />

@@ -50,6 +50,7 @@ const EN_DICT = {
   "conn.authPlaceholder": "Access code",
   "conn.connect": "Connect",
   "conn.badToken": "Incorrect passcode.",
+  "conn.unencrypted": "This connection is not encrypted. Use it only on a network you trust.",
   "conn.switchDirection": "Disconnect and switch",
   "conn.cancel": "Cancel",
   "conn.reconnect": "Reconnect",

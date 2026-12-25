@@ -537,68 +537,42 @@ export function initConnectionAuth({ showConnection, getHost, load, onLocked }) 
   new MutationObserver(syncAuthViewport).observe(connection, {
     attributes: true, attributeFilter: ['hidden'], subtree: true,
   });
-  const authCells = [...authForm.querySelectorAll('.authCode input')];
+  const authInput = $('authToken');
   let authPending = false;
   let authComposing = false;
-  let legacyToken = '';
   const authReady = () => authForm.classList.toggle('pending', authPending);
-  const canSubmitAuth = () => !authPending && (Boolean(legacyToken) || authCells.every(cell => cell.value));
+  // Accepts the code itself or a whole share link (/t/CODE or ?token=CODE).
+  const authValue = () => {
+    const raw = authInput.value.trim();
+    const link = raw.match(/(?:\/t\/|[?&]token=)([^/?&#\s]+)/i);
+    return link ? link[1] : raw;
+  };
   const editAuth = () => {
-    legacyToken = '';
     authForm.classList.remove('invalid');
     $('authError').hidden = true;
-    for (const cell of authCells) cell.removeAttribute('aria-invalid');
+    authInput.removeAttribute('aria-invalid');
   };
-  const fillAuth = (text, index) => {
+  const inputAuth = () => {
     editAuth();
-    const raw = text.trim();
-    if (/^[a-f0-9]{7,}$/i.test(raw)) legacyToken = raw;
-    const code = raw.replace(/[\s-]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (code.length >= 6) index = 0;
-    const chars = code.slice(0, 6 - index);
-    for (let i = 0; i < chars.length; i++) authCells[index + i].value = chars[i];
-    if (!chars.length) authCells[index].value = '';
-    authCells[Math.min(index + chars.length, 5)].focus();
-    authReady();
-    if (canSubmitAuth()) authForm.requestSubmit();
+    // A complete generated code submits itself, typed or pasted.
+    if (/^[0-9a-z]{26}$/i.test(authValue().replace(/[\s-]/g, ''))) authForm.requestSubmit();
   };
-  authCells.forEach((cell, index) => {
-    cell.onfocus = () => cell.select();
-    cell.addEventListener('compositionstart', () => { authComposing = true; });
-    cell.addEventListener('compositionend', () => { authComposing = false; fillAuth(cell.value, index); });
-    cell.oninput = event => {
-      if (!authComposing && !event.isComposing) fillAuth(event.data || cell.value, index);
-    };
-    cell.onpaste = event => {
-      event.preventDefault();
-      fillAuth(event.clipboardData.getData('text'), index);
-    };
-    cell.onkeydown = event => {
-      if (authComposing || event.isComposing || event.keyCode === 229) return;
-      if (event.key === 'Backspace') {
-        event.preventDefault();
-        editAuth();
-        const target = cell.value ? index : Math.max(index - 1, 0);
-        authCells[target].value = '';
-        authCells[target].focus();
-        authReady();
-      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        event.preventDefault();
-        authCells[Math.max(0, Math.min(5, index + (event.key === 'ArrowLeft' ? -1 : 1)))].focus();
-      }
-    };
-  });
+  authInput.addEventListener('compositionstart', () => { authComposing = true; });
+  authInput.addEventListener('compositionend', () => { authComposing = false; inputAuth(); });
+  authInput.oninput = event => {
+    if (!authComposing && !event.isComposing) inputAuth();
+  };
   const showAuth = (invalid = false) => {
     showConnection(t('conn.authPlaceholder'));
     authForm.reset();
-    legacyToken = '';
     authForm.hidden = false;
+    $('authUnencrypted').hidden = location.protocol !== 'http:';
     $('authError').textContent = '';
     $('authError').hidden = true;
     authForm.classList.toggle('invalid', Boolean(invalid));
-    for (const cell of authCells) cell.setAttribute('aria-invalid', String(Boolean(invalid)));
+    authInput.setAttribute('aria-invalid', String(Boolean(invalid)));
     authReady();
-    setTimeout(() => authCells[0].focus(), 0);
+    setTimeout(() => authInput.focus(), 0);
   };
   onLanguageChange(() => {
     if (!authForm.hidden) $('connectionTitle').textContent = t('conn.authPlaceholder');
@@ -606,18 +580,21 @@ export function initConnectionAuth({ showConnection, getHost, load, onLocked }) 
   });
   authForm.onsubmit = async (event) => {
     event.preventDefault();
-    if (authPending || (!legacyToken && !authCells.every(cell => cell.value))) return;
-    const token = legacyToken || authCells.map(cell => cell.value).join('');
+    const token = authValue();
+    if (authPending || !token) return;
     authPending = true;
     authReady();
     try {
       await api('/api/auth', 'POST', { token });
       authForm.reset();
-      legacyToken = '';
       showConnection(t('conn.connecting'));
       await load();
     } catch {
+      const typed = authInput.value;
       showAuth(true);
+      // Keep a long code so that one typo does not mean starting over.
+      authInput.value = typed;
+      setTimeout(() => authInput.select(), 0);
     } finally {
       authPending = false;
       authReady();

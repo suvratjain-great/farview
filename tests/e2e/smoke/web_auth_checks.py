@@ -11,6 +11,10 @@ from .cdp import CDPClient
 from .web_harness import Diagnostics, SmokeHTTPHandler
 
 
+CODE = '0123456789ABCDEFGHJKMNPQRS'  # 26 characters, as the host generates.
+CUSTOM = 'abcdef0123456789' * 4
+
+
 class AuthSmokeHTTPHandler(SmokeHTTPHandler):
     auth_active = False
     auth_accepted = False
@@ -31,7 +35,8 @@ class AuthSmokeHTTPHandler(SmokeHTTPHandler):
             self.auth_requests.append(token)
             self.auth_seen.set()
             self.auth_gate.wait(10)
-            type(self).auth_accepted = token in ('ABCDEF', 'abcdef0123456789' * 4)
+            accepted = token.replace('-', '').replace(' ', '').upper() == CODE or token == CUSTOM
+            type(self).auth_accepted = accepted
             self._send_json({} if self.auth_accepted else {'error': 'Invalid access token'},
                             200 if self.auth_accepted else 401)
             return
@@ -99,10 +104,9 @@ def run_auth_checks(ws_url, url, handler):
         js('document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))')
         assert js("""(() => {
           const card = document.querySelector('.connectionCard').getBoundingClientRect();
-          const cells = [...document.querySelectorAll('.authCode input')].map(c => c.getBoundingClientRect());
+          const input = document.getElementById('authToken').getBoundingClientRect();
           return card.x >= 0 && card.right <= innerWidth && card.bottom <= innerHeight &&
-            cells.every(c => c.x >= card.x && c.right <= card.right && c.width >= 44 && c.height >= 44) &&
-            Math.abs((cells[3].x - cells[2].right) - (cells[1].x - cells[0].right)) < 2;
+            input.x >= card.x && input.right <= card.right && input.width >= 200 && input.height >= 44;
         })()"""), name
         assert js("getComputedStyle(document.querySelector('.authCode')).animationName === 'none'")
         auth_design()
@@ -118,77 +122,70 @@ def run_auth_checks(ws_url, url, handler):
         cdp.call('Page.navigate', {'url': url}, session_id=session)
         wait("document.getElementById('authForm')?.hidden === false && document.activeElement.id === 'authToken'")
 
+    value = "document.getElementById('authToken').value"
+    hidden = "document.getElementById('authForm').hidden"
+    rejected = ("document.getElementById('authError').hidden && "
+                "document.getElementById('authForm').classList.contains('invalid')")
+
+    def insert(text):
+        cdp.call('Input.insertText', {'text': text}, session_id=session)
+
     try:
         open_auth()
-        assert js("document.querySelectorAll('.authCode input').length === 6 && !document.getElementById('authSubmit')")
+        assert js("document.querySelectorAll('.authCode input').length === 1 && !document.getElementById('authSubmit')")
+        # Served over plain http here, so the warning must be on screen.
+        assert js("document.getElementById('authUnencrypted').checkVisibility()")
         screen('desktop-dark-empty')
-        type_text('ab')
-        assert js("document.getElementById('authToken').value === 'A' && document.getElementById('authDigit2').value === 'B' && document.activeElement.id === 'authDigit3'")
+        type_text(CODE[:10].lower())
+        assert js(value + ' === ' + json.dumps(CODE[:10].lower()))
+        assert not handler.auth_requests, 'A partial code must not be sent'
         screen('desktop-dark-partial')
-        key('Backspace')
-        assert js("document.activeElement.id === 'authDigit2' && !document.activeElement.value")
-        type_text('b')
-        key('ArrowLeft')
-        key('Backspace')
-        assert js("document.activeElement.id === 'authDigit2' && !document.activeElement.value")
-        type_text('b')
-        key('ArrowLeft')
-        key('ArrowRight')
-        type_text('cdef')
+        type_text(CODE[10:].lower())
         wait("document.getElementById('authForm').classList.contains('pending')")
         screen('desktop-dark-full')
-        type_text('g')
-        assert js("document.getElementById('authDigit6').value === 'G'")
-        key('Backspace')
-        type_text('f')
         js("document.getElementById('authForm').requestSubmit(); document.getElementById('authForm').requestSubmit()")
         assert handler.auth_seen.wait(5), 'Missing auth request'
-        assert handler.auth_requests == ['ABCDEF'], handler.auth_requests
+        assert handler.auth_requests == [CODE.lower()], handler.auth_requests
         handler.auth_gate.set()
-        wait("document.getElementById('authForm').hidden")
-        for text in ('abc-def', 'abc def', 'abcdef0123456789' * 4):
+        wait(hidden)
+        grouped = '-'.join(CODE[i:i + 4] for i in range(0, len(CODE), 4))
+        for text, sent in ((grouped, grouped), (f'http://192.168.1.5:7444/t/{CODE}', CODE),
+                           (f'HTTP://192.168.1.5:7444/T/{CODE}', CODE),
+                           (f'http://192.168.1.5:7444/?token={CUSTOM}', CUSTOM)):
             open_auth()
             before = len(handler.auth_requests)
-            paste(text)
-            wait("document.getElementById('authForm').hidden")
-            assert handler.auth_requests[before:] == [text if len(text) > 10 else 'ABCDEF']
+            insert(text)
+            if sent == CUSTOM:
+                key('Enter')
+                js("document.getElementById('authForm').hidden || document.getElementById('authForm').requestSubmit()")
+            wait(hidden)
+            assert handler.auth_requests[before:] == [sent], handler.auth_requests[before:]
         open_auth()
         before = len(handler.auth_requests)
         for text in ('a', 'ab'):
             cdp.call('Input.imeSetComposition', {
                 'text': text, 'selectionStart': len(text), 'selectionEnd': len(text),
             }, session_id=session)
-            assert js("document.activeElement.id === 'authToken' && [...document.querySelectorAll('.authCode input')].slice(1).every(c => !c.value)")
             assert len(handler.auth_requests) == before
-        cdp.call('Input.insertText', {'text': 'ab'}, session_id=session)
-        assert js("[...document.querySelectorAll('.authCode input')].map(c => c.value).join('') === 'AB' && document.activeElement.id === 'authDigit3'")
-        type_text('cdef')
-        wait("document.getElementById('authForm').hidden")
-        assert handler.auth_requests[before:] == ['ABCDEF'], handler.auth_requests[before:]
+        insert(CODE)
+        wait(hidden)
         open_auth()
-        paste('xxxxxx')
-        wait("document.getElementById('authError').hidden && document.getElementById('authForm').classList.contains('invalid')")
-        assert js("[...document.querySelectorAll('.authCode input')].every(c => c.getAttribute('aria-invalid') === 'true' && !c.value) && !document.getElementById('authForm').classList.contains('pending') && document.activeElement.id === 'authToken'")
+        insert('X' * 26)
+        wait(rejected)
+        assert js("document.getElementById('authToken').getAttribute('aria-invalid') === 'true' && " +
+                  value + " === 'X'.repeat(26) && !document.getElementById('authForm').classList.contains('pending') && " +
+                  "document.activeElement.id === 'authToken'")
         cdp.call('Emulation.setEmulatedMedia', {'features': [
             {'name': 'prefers-reduced-motion', 'value': 'no-preference'},
         ]}, session_id=session)
         assert js("getComputedStyle(document.querySelector('.authCode')).animationName === 'authShake'")
         screen('desktop-dark-error')
         before = len(handler.auth_requests)
+        # The rejected code is selected: typing replaces it and clears the error.
         type_text('a')
         assert js("document.getElementById('authError').hidden && !document.getElementById('authForm').classList.contains('invalid')")
+        assert js(value + " === 'a'")
         assert len(handler.auth_requests) == before
-        type_text('bcdef')
-        wait("document.getElementById('authForm').hidden")
-        assert handler.auth_requests[before:] == ['ABCDEF'], handler.auth_requests[before:]
-        open_auth()
-        paste('f' * 64)
-        wait("document.getElementById('authError').hidden && document.getElementById('authForm').classList.contains('invalid')")
-        assert js("!document.getElementById('authForm').classList.contains('pending') && [...document.querySelectorAll('.authCode input')].every(c => !c.value)")
-        before = len(handler.auth_requests)
-        type_text('ABCDEF')
-        wait("document.getElementById('authForm').hidden")
-        assert handler.auth_requests[before:] == ['ABCDEF'], handler.auth_requests[before:]
         open_auth()
         type_text('abc')
         screen('desktop-dark')
@@ -198,7 +195,7 @@ def run_auth_checks(ws_url, url, handler):
                           if error not in (f'HTTP 401 {url}api/status', f'HTTP 401 {url}api/auth')]
             assert not (diag.console_errors or diag.page_errors or unexpected), (
                 diag.console_errors, diag.page_errors, unexpected)
-        print('web_smoke.py: access code typing, navigation, paste, submit, rejection, IME, legacy, design, layout PASS')
+        print('web_smoke.py: access code typing, share links, submit, rejection, IME, warning, design, layout PASS')
     finally:
         handler.auth_active = False
         handler.auth_gate.set()

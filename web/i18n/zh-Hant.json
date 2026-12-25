@@ -27,6 +27,7 @@
   "conn.authPlaceholder": "存取碼",
   "conn.connect": "連線",
   "conn.badToken": "存取權杖不正確。",
+  "conn.unencrypted": "此連線未加密。請僅在受信任的網路中使用。",
   "conn.switchDirection": "中斷並切換控制",
   "conn.cancel": "取消",
   "conn.reconnect": "重新連線",

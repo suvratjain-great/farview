@@ -27,6 +27,7 @@
   "conn.authPlaceholder": "액세스 코드",
   "conn.connect": "연결",
   "conn.badToken": "토큰이 올바르지 않습니다.",
+  "conn.unencrypted": "이 연결은 암호화되지 않습니다. 신뢰할 수 있는 네트워크에서만 사용하세요.",
   "conn.switchDirection": "연결 해제 후 전환",
   "conn.cancel": "취소",
   "conn.reconnect": "다시 연결",
