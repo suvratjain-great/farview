@@ -490,6 +490,16 @@ JsonDoc read() {
 }
 
 bool writeAtomicNoReparse(const std::wstring& path, std::string_view payload, const char* label, std::string* err) {
+    // The sandboxed network process runs at low integrity, without the service as
+    // the user itself. These files hold the local key and the LAN passcode, so
+    // keep low integrity processes from reading them.
+    PSECURITY_DESCRIPTOR mediumOnly = nullptr;
+    ConvertStringSecurityDescriptorToSecurityDescriptorW(L"S:(ML;;NWNR;;;ME)", SDDL_REVISION_1, &mediumOnly, nullptr);
+    struct Free {
+        PSECURITY_DESCRIPTOR p;
+        ~Free() { if (p) LocalFree(p); }
+    } freeLabel{mediumOnly};
+    SECURITY_ATTRIBUTES labelled{sizeof(labelled), mediumOnly, FALSE};  // No DACL: that is still inherited.
     std::wstring tmp;
     HANDLE f = INVALID_HANDLE_VALUE;
     static std::atomic<uint64_t> tmpSeq{0};
@@ -501,7 +511,7 @@ bool writeAtomicNoReparse(const std::wstring& path, std::string_view payload, co
             tmp.c_str(),
             GENERIC_WRITE,
             0,
-            nullptr,
+            mediumOnly ? &labelled : nullptr,
             CREATE_NEW,
             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
             nullptr);
