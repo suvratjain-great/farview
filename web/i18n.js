@@ -13,7 +13,7 @@ export const SUPPORTED_LOCALES = [
 ];
 
 const SUPPORTED_SET = new Set(SUPPORTED_LOCALES);
-// Language packs ship with the host that served this page; nothing is fetched elsewhere.
+// Served by the host itself, next to the rest of the web UI.
 const DEFAULT_PACK_BASE = '/i18n';
 const DEFAULT_FETCH_TIMEOUT_MS = 4000;
 const STORAGE_PREFIX = 'tailremote.i18n.';
