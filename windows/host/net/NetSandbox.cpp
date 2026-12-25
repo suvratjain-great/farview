@@ -415,6 +415,7 @@ void monitor(std::shared_ptr<State> state) {
     ULONGLONG restartAt = 0, startedAt = GetTickCount64(), retryListenAt = 0;
     DWORD backoff = 200;
     std::shared_ptr<Child> watched;
+    ULONGLONG lastPass = GetTickCount64();
     for (;;) {
         std::shared_ptr<Child> child;
         bool wanted;
@@ -426,6 +427,10 @@ void monitor(std::shared_ptr<State> state) {
             wanted = !state->listeners.empty();
         }
         const ULONGLONG now = GetTickCount64();
+        // The tick count runs on while the PC sleeps: after a resume every process
+        // would look as if it had been silent all that time.
+        if (child && now > lastPass + 5000) child->lastFrameMs.store(now);
+        lastPass = now;
         if (child != watched) {
             watched = child;
             startedAt = now;

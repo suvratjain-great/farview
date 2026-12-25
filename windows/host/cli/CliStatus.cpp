@@ -331,7 +331,10 @@ int runStatus() {
                 std::fprintf(stderr, "  - %s\n", line.c_str());
             }
         }
-        std::fputs("\nAction required:\n  - Farview is not running. Run `farview start`.\n", stderr);
+        std::fputs("\nAction required:\n  - Farview is not running. Run `farview start`.\n"
+                   "  - If it does not stay running, see net.log (next to Farview.exe with Remote unlock,\n"
+                   "    otherwise in %LOCALAPPDATA%\\Farview) and the Application event log (source Farview).\n",
+                   stderr);
         std::fflush(stderr);
         return 1;
     }
