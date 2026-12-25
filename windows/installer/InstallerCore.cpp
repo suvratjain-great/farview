@@ -255,7 +255,8 @@ static void stopRunningInstances() {
             do {
                 if (pe.th32ProcessID == selfPid || (gSetupUiPid && pe.th32ProcessID == gSetupUiPid)) continue;
                 if (_wcsicmp(pe.szExeFile, L"TailRemote.Panel.exe") == 0 ||
-                    _wcsicmp(pe.szExeFile, L"TailRemote.exe") == 0) {
+                    _wcsicmp(pe.szExeFile, L"TailRemote.exe") == 0 ||
+                    _wcsicmp(pe.szExeFile, L"TailRemoteNet.exe") == 0) {
                     if (HANDLE proc = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pe.th32ProcessID)) {
                         TerminateProcess(proc, 1);
                         WaitForSingleObject(proc, 3000);
@@ -357,7 +358,8 @@ bool performInstall(const std::wstring &targetDirStr, bool installService, bool 
     }
     if (fs::exists(fs::join(fs::join(sourceRoot, L"TailRemote"), L"TailRemote.exe")))
         sourceRoot = fs::join(sourceRoot, L"TailRemote");
-    if (hasReparsePoint(sourceRoot) || !fs::exists(fs::join(sourceRoot, L"TailRemote.exe"))) {
+    if (hasReparsePoint(sourceRoot) || !fs::exists(fs::join(sourceRoot, L"TailRemote.exe")) ||
+        !fs::exists(fs::join(sourceRoot, L"TailRemoteNet.exe"))) {
         cleanupOwned();
         errOut = L"The installer files are incomplete.";
         return failStage(tv::SetupStage::ExtractPayload, ERROR_FILE_NOT_FOUND);
@@ -596,7 +598,7 @@ bool performUninstall(std::wstring &errOut, uint32_t *codeOut) {
         } else {
             // Fallback for legacy installs predating install-manifest.txt
             relFiles = {
-                L"TailRemote.exe", L"tailremote.com", L"LICENSE", L"THIRD_PARTY_LICENSES.md",
+                L"TailRemote.exe", L"TailRemoteNet.exe", L"tailremote.com", L"LICENSE", L"THIRD_PARTY_LICENSES.md",
                 L"Uninstall.exe", L"install-manifest.txt",
             };
             auto webDir = fs::join(targetDir, L"Web");
@@ -608,6 +610,10 @@ bool performUninstall(std::wstring &errOut, uint32_t *codeOut) {
                 });
             }
         }
+
+        // The service writes its network log here.
+        relFiles.push_back(L"net.log");
+        relFiles.push_back(L"net.log.1");
 
         std::vector<std::wstring> candidateDirs;
         auto selfNorm = fs::normalize(selfPath());
