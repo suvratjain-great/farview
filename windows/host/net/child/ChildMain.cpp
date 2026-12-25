@@ -1,6 +1,6 @@
 // FarviewNet.exe, started only by the host (net/SandboxLaunch.cpp):
-//   FarviewNet.exe net1 <host pid> <control> <media> <events> (<request> <response>){64}
-// Every argument after the pid is an inherited pipe handle.
+//   FarviewNet.exe net2 <host pid> <section>
+// The section holds the values of the pipe handles the host put in this process.
 #include "../../media/TimerResolution.h"
 #include "../HttpTypes.h"
 #include "Child.h"
@@ -15,10 +15,34 @@ namespace {
 std::mutex eventsMutex;
 HANDLE eventsPipe = nullptr;
 
-HANDLE handleArgument(const wchar_t* text) {
-    wchar_t* end = nullptr;
-    const unsigned long long value = wcstoull(text, &end, 10);
-    return end && !*end ? reinterpret_cast<HANDLE>(static_cast<uintptr_t>(value)) : nullptr;
+// Zero, or the Windows error that kept the pipes out of reach.
+DWORD readPipes(const wchar_t* name, Pipes& pipes) {
+    const HANDLE section = OpenFileMappingW(FILE_MAP_READ, FALSE, name);
+    if (!section) return GetLastError();
+    net::PipeTable table{};
+    DWORD error = 0;
+    if (const void* view = MapViewOfFile(section, FILE_MAP_READ, 0, 0, sizeof(table))) {
+        std::memcpy(&table, view, sizeof(table));
+        UnmapViewOfFile(view);
+    } else {
+        error = GetLastError();
+    }
+    CloseHandle(section);
+    if (error) return error;
+    if (table.magic != net::kPipeTableMagic || table.count != net::kChildPipes) return ERROR_INVALID_DATA;
+    HANDLE handles[net::kChildPipes];
+    for (size_t i = 0; i < net::kChildPipes; ++i) {
+        handles[i] = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(table.handle[i]));
+        if (!handles[i]) return ERROR_INVALID_DATA;
+    }
+    pipes.control = handles[0];
+    pipes.media = handles[1];
+    pipes.events = handles[2];
+    for (size_t i = 0; i < net::kMaxChannels; ++i) {
+        pipes.request[i] = handles[3 + 2 * i];
+        pipes.response[i] = handles[4 + 2 * i];
+    }
+    return 0;
 }
 
 std::vector<uint8_t> tokenInfo(HANDLE token, TOKEN_INFORMATION_CLASS what) {
@@ -101,21 +125,12 @@ std::string selfTest() {
 }
 
 int run(int argc, wchar_t** argv) {
-    constexpr int kArguments = 6 + 2 * int(net::kMaxChannels);
-    if (argc != kArguments || std::wcscmp(argv[1], L"net1") != 0) return 1;
+    if (argc != 4 || std::wcscmp(argv[1], L"net2") != 0) return 1;
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     const DWORD hostPid = DWORD(wcstoul(argv[2], nullptr, 10));
     Pipes pipes;
-    pipes.control = handleArgument(argv[3]);
-    pipes.media = handleArgument(argv[4]);
-    pipes.events = handleArgument(argv[5]);
-    bool ok = pipes.control && pipes.media && pipes.events;
-    for (size_t i = 0; i < net::kMaxChannels; ++i) {
-        pipes.request[i] = handleArgument(argv[6 + 2 * i]);
-        pipes.response[i] = handleArgument(argv[7 + 2 * i]);
-        ok = ok && pipes.request[i] && pipes.response[i];
-    }
-    if (!ok) return 1;
+    // There is nowhere to report this to but the exit code, which the host logs.
+    if (const DWORD error = readPipes(argv[3], pipes)) return int(0xE0000000u | (error & 0xFFFF));
     eventsPipe = pipes.events;
 
     WSADATA data;

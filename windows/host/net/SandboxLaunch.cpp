@@ -7,14 +7,14 @@
 #include <sddl.h>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 namespace tv::net {
 namespace {
 
 // Named here because older headers lack some of them.
-constexpr DWORD_PTR kAttributeHandleList = 0x00020002, kAttributeMitigation = 0x00020007,
-                    kAttributeChildPolicy = 0x0002000E;
+constexpr DWORD_PTR kAttributeMitigation = 0x00020007, kAttributeChildPolicy = 0x0002000E;
 constexpr DWORD64 kMitigationBase = 0x01ull             // DEP
                                     | 1ull << 8         // force relocation
                                     | 1ull << 12        // terminate on heap corruption
@@ -156,7 +156,7 @@ bool buildToken(bool system, int tier, Handle& out, std::string& error) {
 
     SID_AND_ATTRIBUTES disable[] = {{administrators.get(), 0}};
     std::vector<SID_AND_ATTRIBUTES> restrict;
-    if (tier < 3) {
+    if (tierRestrictsWrites(tier)) {
         restrict = {{everyone.get(), 0}, {writeRestricted.get(), 0}, {unique.get(), 0}};
         if (!logon.empty()) restrict.push_back({logon.get(), 0});
     }
@@ -164,6 +164,13 @@ bool buildToken(bool system, int tier, Handle& out, std::string& error) {
     if (!CreateRestrictedToken(base.h, flags, ARRAYSIZE(disable), disable, 0, nullptr, DWORD(restrict.size()),
                                restrict.empty() ? nullptr : restrict.data(), &out.h))
         return fail("CreateRestrictedToken");
+
+    // An elevated token's objects are owned by Administrators by default, which
+    // this one may no longer use. Not a restriction, so failing only gets logged
+    // (the child's self-test decides whether it can work).
+    TOKEN_OWNER owner{user.get()};
+    if (!SetTokenInformation(out.h, TokenOwner, &owner, sizeof(owner)))
+        netLog("setting the default owner failed, error " + std::to_string(GetLastError()));
 
     std::vector<PSID> owners{localSystem.get(), user.get(), unique.get()};
     if (!logon.empty()) owners.push_back(logon.get());
@@ -188,10 +195,50 @@ bool buildToken(bool system, int tier, Handle& out, std::string& error) {
         // Session 0 holds no interactive desktop, so nothing in it can be sent
         // input or window messages from here.
         DWORD session = 0;
-        if (tier >= 3 && !ProcessIdToSessionId(GetCurrentProcessId(), &session)) return fail("ProcessIdToSessionId");
+        if (tierUsesHostSession(tier) && !ProcessIdToSessionId(GetCurrentProcessId(), &session))
+            return fail("ProcessIdToSessionId");
         if (!SetTokenInformation(out.h, TokenSessionId, &session, sizeof(session))) return fail("setting the session");
     }
     return true;
+}
+
+// A section holding a PipeTable, named so that nothing else can guess it and
+// readable by the child's user. Returns the host's writable view.
+net::PipeTable* makePipeTable(HANDLE childToken, bool system, Handle& section, std::wstring& name, std::string& error) {
+    auto fail = [&](const char* step) -> net::PipeTable* {
+        error = std::string(step) + " failed, error " + std::to_string(GetLastError());
+        return nullptr;
+    };
+    const auto user = tokenInfo(childToken, TokenUser);
+    if (user.empty()) return fail("GetTokenInformation(TokenUser)");
+    const std::string sid = sidText(reinterpret_cast<const TOKEN_USER*>(user.data())->User.Sid);
+    if (sid.empty()) return fail("ConvertSidToStringSid");
+    // SYSTEM everything; the child's user may map it for reading.
+    const std::wstring sddl = L"D:P(A;;GA;;;SY)(A;;0x5;;;" + std::wstring(sid.begin(), sid.end()) + L")";
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr))
+        return fail("describing the pipe table");
+    struct Free {
+        PSECURITY_DESCRIPTOR p;
+        ~Free() { LocalFree(p); }
+    } freeDescriptor{descriptor};
+    uint8_t random[16];
+    if (BCryptGenRandom(nullptr, random, sizeof(random), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
+        return fail("BCryptGenRandom");
+    // The child may be in another session, so the service uses the global namespace.
+    name = system ? L"Global\\Farview.Net." : L"Local\\Farview.Net.";
+    for (const uint8_t b : random) {
+        name.push_back(L"0123456789abcdef"[b >> 4]);
+        name.push_back(L"0123456789abcdef"[b & 15]);
+    }
+    SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
+    section.reset(CreateFileMappingW(INVALID_HANDLE_VALUE, &attributes, PAGE_READWRITE, 0, sizeof(net::PipeTable),
+                                     name.c_str()));
+    if (!section.h) return fail("CreateFileMapping");
+    if (GetLastError() == ERROR_ALREADY_EXISTS) return fail("creating a new pipe table");
+    void* view = MapViewOfFile(section.h, FILE_MAP_WRITE, 0, 0, sizeof(net::PipeTable));
+    if (!view) return fail("MapViewOfFile");
+    return static_cast<net::PipeTable*>(view);
 }
 
 bool makeJob(bool uiLimits, Handle& job, std::string& error) {
@@ -292,54 +339,52 @@ bool launchSandbox(const std::wstring& exe, int tier, SandboxChild& out, std::st
         if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &token.h)) return failCode("OpenProcessToken");
     }
 
-    // The child's ends of the pipes: the only handles it inherits.
-    std::vector<HANDLE> inherited;
+    // The child's ends of the pipes: the only handles it is given. None of them
+    // is inheritable, so no other process the host starts can pick one up.
     struct Ends {
-        std::vector<HANDLE> handles;
+        std::vector<HANDLE> handles;  // In PipeTable order; null once handed over.
         ~Ends() {
-            for (HANDLE h : handles) CloseHandle(h);
+            for (HANDLE h : handles)
+                if (h) CloseHandle(h);
         }
     } childEnds;
-    auto pipe = [&](HANDLE& host, bool hostReads, DWORD buffer, HANDLE& child) {
+    auto pipe = [&](HANDLE& host, bool hostReads, DWORD buffer) {
         HANDLE read = nullptr, write = nullptr;
         if (!CreatePipe(&read, &write, nullptr, buffer)) return false;
         host = hostReads ? read : write;
-        child = hostReads ? write : read;
-        childEnds.handles.push_back(child);
-        inherited.push_back(child);
-        return SetHandleInformation(child, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) != FALSE;
+        childEnds.handles.push_back(hostReads ? write : read);
+        return true;
     };
-    HANDLE control = nullptr, media = nullptr, events = nullptr;
-    if (!pipe(out.control, false, 64 * 1024, control) || !pipe(out.media, false, 1024 * 1024, media) ||
-        !pipe(out.events, true, 256 * 1024, events))
+    if (!pipe(out.control, false, 64 * 1024) || !pipe(out.media, false, 1024 * 1024) ||
+        !pipe(out.events, true, 256 * 1024))
         return failCode("CreatePipe");
-    std::wstring command = L"\"" + exe + L"\" net1 " + std::to_wstring(GetCurrentProcessId());
-    auto argument = [&](HANDLE h) { command += L" " + std::to_wstring(reinterpret_cast<uintptr_t>(h)); };
-    argument(control);
-    argument(media);
-    argument(events);
     for (size_t i = 0; i < kMaxChannels; ++i) {
-        HANDLE request = nullptr, response = nullptr;
-        if (!pipe(out.request[i], true, 16 * 1024, request) || !pipe(out.response[i], false, 16 * 1024, response))
+        if (!pipe(out.request[i], true, 16 * 1024) || !pipe(out.response[i], false, 16 * 1024))
             return failCode("CreatePipe");
-        argument(request);
-        argument(response);
     }
+    Handle section;
+    std::wstring sectionName;
+    std::string tableError;
+    struct View {
+        net::PipeTable* table = nullptr;
+        ~View() {
+            if (table) UnmapViewOfFile(table);
+        }
+    } view{makePipeTable(token.h, system, section, sectionName, tableError)};
+    if (!view.table) return fail(tableError);
+    std::wstring command = L"\"" + exe + L"\" net2 " + std::to_wstring(GetCurrentProcessId()) + L" " + sectionName;
 
     SIZE_T size = 0;
-    InitializeProcThreadAttributeList(nullptr, 3, 0, &size);
+    InitializeProcThreadAttributeList(nullptr, 2, 0, &size);
     std::vector<BYTE> attributeBytes(size);
     auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeBytes.data());
-    if (!InitializeProcThreadAttributeList(attributes, 3, 0, &size)) return failCode("InitializeProcThreadAttributeList");
+    if (!InitializeProcThreadAttributeList(attributes, 2, 0, &size)) return failCode("InitializeProcThreadAttributeList");
     struct DeleteAttributes {
         LPPROC_THREAD_ATTRIBUTE_LIST list;
         ~DeleteAttributes() { DeleteProcThreadAttributeList(list); }
     } deleteAttributes{attributes};
-    DWORD64 mitigation = kMitigationBase | (tier < 2 ? kMitigationLockdown : 0);
+    DWORD64 mitigation = kMitigationBase | (tierLocksDown(tier) ? kMitigationLockdown : 0);
     DWORD childPolicy = 1;  // No child processes.
-    if (!UpdateProcThreadAttribute(attributes, 0, kAttributeHandleList, inherited.data(),
-                                   inherited.size() * sizeof(HANDLE), nullptr, nullptr))
-        return failCode("restricting handle inheritance");
     if (!UpdateProcThreadAttribute(attributes, 0, kAttributeMitigation, &mitigation, sizeof(mitigation), nullptr,
                                    nullptr))
         return failCode("setting process mitigations");
@@ -363,16 +408,13 @@ bool launchSandbox(const std::wstring& exe, int tier, SandboxChild& out, std::st
     si.StartupInfo.cb = sizeof(si);
     si.lpAttributeList = attributes;
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessAsUserW(token.h, exe.c_str(), command.data(), nullptr, nullptr, TRUE,
+    if (!CreateProcessAsUserW(token.h, exe.c_str(), command.data(), nullptr, nullptr, FALSE,
                               CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT |
                                   DETACHED_PROCESS,
                               environment.data(), system32, &si.StartupInfo, &pi))
         return failCode("CreateProcessAsUser");
     out.process = pi.hProcess;
     Handle thread(pi.hThread);
-    // The child has its copies. With ours closed, its death breaks the pipes.
-    for (HANDLE h : childEnds.handles) CloseHandle(h);
-    childEnds.handles.clear();
 
     Handle job;
     std::string jobError;
@@ -395,6 +437,19 @@ bool launchSandbox(const std::wstring& exe, int tier, SandboxChild& out, std::st
     if (const auto problem = policy::tokenProblem(facts, system); !problem.empty()) {
         if (out.enforced) return fail("refusing to run the network process: " + problem);
         netLog("test fixture: ignoring that " + problem);
+    }
+    // Only now does it get its pipes. Moving rather than copying them means its
+    // death breaks them.
+    view.table->magic = kPipeTableMagic;
+    view.table->count = uint32_t(kChildPipes);
+    for (size_t i = 0; i < childEnds.handles.size(); ++i) {
+        HANDLE theirs = nullptr;
+        const HANDLE ours = std::exchange(childEnds.handles[i], nullptr);
+        // DUPLICATE_CLOSE_SOURCE closes ours even when this fails.
+        if (!DuplicateHandle(GetCurrentProcess(), ours, out.process, &theirs, 0, FALSE,
+                             DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE))
+            return failCode("giving the network process its pipes");
+        view.table->handle[i] = uint64_t(reinterpret_cast<uintptr_t>(theirs));
     }
     if (ResumeThread(thread.h) == DWORD(-1)) return failCode("ResumeThread");
 

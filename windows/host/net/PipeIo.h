@@ -7,6 +7,18 @@
 
 namespace tv::net {
 
+// The network process's ends of the pipes. It cannot inherit them: the service
+// host is in the user's session and the child in session 0, and Windows does not
+// pass inherited handles across sessions. The host duplicates them into the
+// suspended child and leaves their values in a named, read-only section.
+inline constexpr uint32_t kPipeTableMagic = 0x31545046;  // "FPT1"
+inline constexpr size_t kChildPipes = 3 + 2 * kMaxChannels;
+struct PipeTable {
+    uint32_t magic;
+    uint32_t count;
+    uint64_t handle[kChildPipes];  // control, media, events, then (request, response) per channel.
+};
+
 inline bool writeBytes(HANDLE pipe, const void* data, size_t len) {
     const auto* p = static_cast<const uint8_t*>(data);
     while (len) {

@@ -8,12 +8,19 @@ namespace tv::net {
 
 // What every tier keeps: never SYSTEM (LocalService under the service, the
 // user's own token otherwise), no privileges but traverse, Administrators
-// disabled, low integrity, a job that kills it with the host, and only its pipe
-// handles. Later tiers give up hardening that some Windows setups may refuse:
-//   1  all of the above, a write-restricted token, no win32k calls, no dynamic code
+// disabled, low integrity, no child processes, a job that kills it with the
+// host, and only its pipe handles. Later tiers give up hardening that some
+// Windows setups may refuse:
+//   1  a write-restricted token, no win32k calls, no dynamic code; session 0
 //   2  without the win32k and dynamic code mitigations
-//   3  without the write restriction, in the host's own session
-inline constexpr int kSandboxTiers = 3;
+//   3  without the write restriction, with those mitigations again
+//   4  neither, and in the host's own session
+// ("session 0" applies under the service; otherwise the child is always in the
+// host's session.)
+inline constexpr int kSandboxTiers = 4;
+inline constexpr bool tierRestrictsWrites(int tier) { return tier <= 2; }
+inline constexpr bool tierLocksDown(int tier) { return tier == 1 || tier == 3; }
+inline constexpr bool tierUsesHostSession(int tier) { return tier >= 4; }
 
 // The host's ends. Closed by the destructor, which also kills the process.
 struct SandboxChild {
