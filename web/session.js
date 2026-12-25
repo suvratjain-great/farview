@@ -627,6 +627,9 @@ export function initSession({
           error: error.detail || error.message || String(error),
         });
         if (!suppressAutoReconnect) onGiveUp?.();
+      } else if (error.code === 'boot-locking') {
+        // A retry is scheduled: say why this is taking a while.
+        ov()?.showConnection(error.message, false);
       }
     }
   }

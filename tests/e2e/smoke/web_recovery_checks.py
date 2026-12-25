@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 
@@ -70,5 +71,83 @@ def run_capture_and_recovery_checks(cdp: Any, base_url: str, status_state: dict[
         wait("!document.fullscreenElement", "Ctrl+Alt+Shift+Q did not leave full screen")
     finally:
         cdp.call("Target.closeTarget", {"targetId": target_id})
+        status_state.clear()
+        status_state.update(prev_status)
+
+
+# The page's own requests are answered here: a host that wants the access code, then rate limits it.
+_AUTH_STUB = """
+  window.__tokens = [];
+  const realFetch = window.fetch.bind(window);
+  const reply = (status, body) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+  window.fetch = (input, init) => {
+    if (String(input).startsWith('/api/status')) return reply(401, { authRequired: true });
+    if (String(input) !== '/api/auth') return realFetch(input, init);
+    window.__tokens.push(JSON.parse(init.body).token);
+    return reply(429, { error: 'Too many failed attempts. Try again in a minute.', authRequired: true });
+  };
+"""
+
+_LOCKED_GERMAN = """
+  Object.defineProperty(navigator, 'languages', { get: () => ['de-DE'] });
+  Object.defineProperty(navigator, 'language', { get: () => 'de-DE' });
+"""
+
+
+def run_sign_in_and_lock_checks(cdp: Any, base_url: str, status_state: dict[str, Any], wait_until: Any) -> None:
+    """Custom access codes, rate limiting, and a locked host over plain http with a host-served locale."""
+    prev_status = dict(status_state)
+    targets = []
+
+    def open_page(script: str) -> str:
+        target = cdp.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+        targets.append(target)
+        sid = cdp.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+        cdp.call("Target.activateTarget", {"targetId": target})
+        cdp.call("Page.enable", session_id=sid)
+        cdp.call("Runtime.enable", session_id=sid)
+        cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": script}, session_id=sid)
+        cdp.call("Page.navigate", {"url": f"{base_url}/"}, session_id=sid)
+        return sid
+
+    try:
+        sid = open_page(_AUTH_STUB)
+        wait_until(lambda: cdp.evaluate("document.activeElement?.id === 'authToken'", sid), "No access code field", 15.0)
+        # A custom code longer than a generated one is not sent while it is being typed.
+        for char in "Custom-Code_0123456789abcdefghij":
+            cdp.call("Input.insertText", {"text": char}, session_id=sid)
+        time.sleep(0.9)
+        if cdp.evaluate("window.__tokens.length", sid) != 0:
+            raise RuntimeError("A half-typed custom code was sent")
+        for kind in ("keyDown", "keyUp"):
+            cdp.call("Input.dispatchKeyEvent", {"type": kind, "key": "Enter", "code": "Enter",
+                     "windowsVirtualKeyCode": 13, "text": "\r" if kind == "keyDown" else ""}, session_id=sid)
+        wait_until(lambda: cdp.evaluate(
+            "document.getElementById('authError').hidden === false && "
+            "document.getElementById('authError').textContent.includes('Too many')", sid),
+            "Rate limit was not explained", 15.0)
+        if cdp.evaluate("window.__tokens", sid) != ["Custom-Code_0123456789abcdefghij"]:
+            raise RuntimeError("The custom code was not sent exactly as typed")
+
+        status_state.clear()
+        status_state.update({
+            "name": "smoke-host", "platform": "linux", "codecs": ["H264"], "screenRecording": True,
+            "sameDevice": False, "displays": [], "language": "en", "update": None,
+            "sessionLocked": True, "canUnlock": False,
+        })
+        sid = open_page(_LOCKED_GERMAN)
+        # The German pack is fetched from the host that served the page, then cached.
+        wait_until(lambda: cdp.evaluate(
+            "Object.keys(localStorage).some(k => k.startsWith('tailremote.i18n.de.')) && "
+            "performance.getEntriesByType('resource').some(e => e.name.startsWith(location.origin + '/i18n/de.json'))",
+            sid), "The staged bundle did not serve its own language pack", 15.0)
+        cdp.call("Page.reload", session_id=sid)
+        wait_until(lambda: cdp.evaluate(
+            "document.getElementById('connectionTitle')?.textContent.startsWith('Der Host ist gesperrt. "
+            "Entsperre ihn am Host oder') === true", sid),
+            "Locked plain-http viewer did not point at the Tailscale address", 15.0)
+    finally:
+        for target in targets:
+            cdp.call("Target.closeTarget", {"targetId": target})
         status_state.clear()
         status_state.update(prev_status)

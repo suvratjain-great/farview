@@ -516,6 +516,20 @@ export function installPanels({
   return { closePanel, openDisplayPanel, refreshUpdate, setDataSaver };
 }
 
+const AUTH_AUTO_SUBMIT_MS = 500;
+
+// Why the password was not taken. A wrong password only marks the field.
+export function unlockMessage(error, protocol = globalThis.location?.protocol) {
+  // 403 means this connection may not carry a password; 409 means the host cannot unlock at all.
+  if (error.code === 'unlock-unavailable' && error.status === 403 && protocol === 'http:') {
+    return t('unlock.needsHttps');
+  }
+  if (error.status === 429 || ['unlock-rate-limited', 'unlock-unavailable', 'unlock-failed', 'boot-locking'].includes(error.code)) {
+    return error.message;
+  }
+  return '';
+}
+
 export function initConnectionAuth({ showConnection, getHost, load, onLocked }) {
   const authForm = $('authForm');
   const connection = $('connection');
@@ -552,10 +566,15 @@ export function initConnectionAuth({ showConnection, getHost, load, onLocked }) 
     $('authError').hidden = true;
     authInput.removeAttribute('aria-invalid');
   };
+  let autoSubmitTimer = 0;
   const inputAuth = () => {
     editAuth();
-    // A complete generated code submits itself, typed or pasted.
-    if (/^[0-9a-z]{26}$/i.test(authValue().replace(/[\s-]/g, ''))) authForm.requestSubmit();
+    clearTimeout(autoSubmitTimer);
+    // A complete generated code submits itself, typed or pasted. The short pause
+    // keeps a longer custom code from being sent while it is still being typed.
+    if (/^[0-9a-z]{26}$/i.test(authValue().replace(/[\s-]/g, ''))) {
+      autoSubmitTimer = setTimeout(() => authForm.requestSubmit(), AUTH_AUTO_SUBMIT_MS);
+    }
   };
   authInput.addEventListener('compositionstart', () => { authComposing = true; });
   authInput.addEventListener('compositionend', () => { authComposing = false; inputAuth(); });
@@ -580,6 +599,7 @@ export function initConnectionAuth({ showConnection, getHost, load, onLocked }) 
   });
   authForm.onsubmit = async (event) => {
     event.preventDefault();
+    clearTimeout(autoSubmitTimer);
     const token = authValue();
     if (authPending || !token) return;
     authPending = true;
@@ -589,12 +609,18 @@ export function initConnectionAuth({ showConnection, getHost, load, onLocked }) 
       authForm.reset();
       showConnection(t('conn.connecting'));
       await load();
-    } catch {
+    } catch (error) {
       const typed = authInput.value;
       showAuth(true);
       // Keep a long code so that one typo does not mean starting over.
       authInput.value = typed;
       setTimeout(() => authInput.select(), 0);
+      // A wrong code only marks the field. Say why when the code was never checked.
+      const reason = error?.status === 429 ? t('unlock.limited') : error?.status ? '' : error?.message;
+      if (reason) {
+        $('authError').textContent = reason;
+        $('authError').hidden = false;
+      }
     } finally {
       authPending = false;
       authReady();
@@ -604,7 +630,13 @@ export function initConnectionAuth({ showConnection, getHost, load, onLocked }) 
   const unlockForm = $('unlockForm');
   const unlockInput = $('unlockInput');
   const showLocked = (canUnlock = getHost()?.canUnlock) => {
-    if (!canUnlock) { showConnection(t('conn.sessionLocked'), true); onLocked?.(); return; }
+    if (!canUnlock) {
+      // The Linux host takes no password over plain LAN http.
+      const needsHttps = location.protocol === 'http:' && getHost()?.platform === 'linux';
+      showConnection(t(needsHttps ? 'conn.sessionLockedHttp' : 'conn.sessionLocked'), true);
+      onLocked?.();
+      return;
+    }
     showConnection(t('unlock.title'));
     unlockForm.classList.remove('invalid');
     unlockInput.removeAttribute('aria-invalid');
@@ -638,9 +670,9 @@ export function initConnectionAuth({ showConnection, getHost, load, onLocked }) 
         void unlockForm.offsetWidth;
         unlockForm.classList.add('invalid');
         unlockInput.setAttribute('aria-invalid', 'true');
-        const showMsg = error.status === 429 || error.code === 'unlock-rate-limited';
-        $('unlockError').textContent = showMsg ? error.message : '';
-        $('unlockError').hidden = !showMsg;
+        const message = unlockMessage(error);
+        $('unlockError').textContent = message;
+        $('unlockError').hidden = !message;
         unlockInput.focus();
       }
     } finally {
