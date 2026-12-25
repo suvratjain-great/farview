@@ -265,6 +265,10 @@ if(TAILREMOTE_BUILD_TESTS)
   target_include_directories(test_security_policy PRIVATE host)
   add_test(NAME test_security_policy COMMAND test_security_policy)
 
+  add_executable(test_net_wire tests/test_net_wire.cpp)
+  target_include_directories(test_net_wire PRIVATE host)
+  add_test(NAME test_net_wire COMMAND test_net_wire)
+
   add_executable(test_direct_network tests/test_direct_network.cpp)
   target_link_libraries(test_direct_network PRIVATE host)
   add_test(NAME test_direct_network COMMAND test_direct_network)
