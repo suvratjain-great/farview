@@ -32,6 +32,8 @@ export function initSession({
   onFirstFrame,
   onDisplayChange,
   onSessionReady,
+  onGiveUp,
+  onDisplayGone,
   getInput,
   getTransfer,
   getOverlay,
@@ -52,6 +54,7 @@ export function initSession({
   let autoReconnectAttempts = 0;
   let autoReconnectStartedAt = 0;
   let pendingReconnect = false;
+  let reloadedForDisplay = false;
   let suppressAutoReconnect = false;
   let startupRecoveryAttempts = 0;
   let hevcAutoFallback = false;
@@ -125,6 +128,7 @@ export function initSession({
         context: 'Web Viewer reconnect',
         error: fallbackMessage || 'Auto-reconnect exhausted',
       });
+      onGiveUp?.();
       return false;
     }
     autoReconnectAttempts++;
@@ -497,6 +501,7 @@ export function initSession({
         lastIceState = pc.iceConnectionState || lastIceState;
         if (pc.connectionState === 'connected') {
           clearAutoReconnect(true);
+          reloadedForDisplay = false;
           if (!video.srcObject && stream.getVideoTracks().length > 0) video.srcObject = stream;
           ensureVideoPlaying();
           scheduleFirstFrameWatchdog();
@@ -525,6 +530,7 @@ export function initSession({
               context: 'WebRTC session',
               error: `PeerConnection failed (ice=${pc.iceConnectionState || 'unknown'})`,
             });
+            if (!suppressAutoReconnect) onGiveUp?.();
           }
         }
       };
@@ -573,7 +579,8 @@ export function initSession({
       }
       session.offerMaxSize = maxSize ? { maxWidth: maxSize.maxWidth, maxHeight: maxSize.maxHeight } : null;
       session.fps = request.fps;
-      const answer = await api('/api/offer', 'POST', request);
+      // A host that went to sleep mid-request must not stall the reconnect loop.
+      const answer = await api('/api/offer', 'POST', request, { signal: AbortSignal.timeout?.(45000) });
       session.id = answer.sessionID;
       if (generation !== version) {
         retire(session);
@@ -603,6 +610,10 @@ export function initSession({
         ov()?.showConnection(t('conn.reverseControl', { name: host.name }), true);
         $('reconnect').hidden = $('addVirtualButton').hidden = true;
         $('switchDirection').hidden = $('keepDirection').hidden = false;
+      } else if (error.status === 404 && onDisplayGone && !reloadedForDisplay) {
+        // The host restarted or its displays changed: re-read them once and pick again.
+        reloadedForDisplay = true;
+        onDisplayGone();
       } else if (error.status && error.status >= 400 && error.status < 500) {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);
@@ -615,6 +626,10 @@ export function initSession({
           context: 'WebRTC signaling',
           error: error.detail || error.message || String(error),
         });
+        if (!suppressAutoReconnect) onGiveUp?.();
+      } else if (error.code === 'boot-locking') {
+        // A retry is scheduled: say why this is taking a while.
+        ov()?.showConnection(error.message, false);
       }
     }
   }

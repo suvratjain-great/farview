@@ -1,4 +1,4 @@
-export const I18N_VERSION = '1da10a51a465';
+export const I18N_VERSION = '36467951135c';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -21,6 +21,10 @@ const STORAGE_PREFIX = 'tailremote.i18n.';
 const EN_DICT = {
   "stage.aria": "Remote desktop",
   "hud.connecting": "Connecting…",
+  "capture.on": "Keyboard captured. Hold Esc or press Ctrl+Alt+Shift+Q to exit.",
+  "capture.unavailable": "This browser cannot capture system shortcuts, so they stay on this computer.",
+  "capture.needsHttps": "Keyboard capture needs HTTPS, so system shortcuts stay on this computer.",
+  "capture.clickToStart": "Click the screen for full screen and keyboard capture.",
   "hud.waiting": "Waiting…",
   "hud.loss": "{pct}% loss",
   "net.slowHint": "Slow connection",
@@ -75,7 +79,10 @@ const EN_DICT = {
   "unlock.limited": "Too many attempts. Try again in a minute.",
   "unlock.failed": "Could not unlock. Try again.",
   "unlock.unavailable": "Unlock this desktop on the host.",
+  "unlock.needsHttps": "A password cannot be sent over this unencrypted connection. Use the host's Tailscale address.",
   "conn.sessionLocked": "The host is locked. Unlock it on the host, then reconnect.",
+  "conn.hostStarting": "The host is still starting up. Try again in a moment.",
+  "conn.sessionLockedHttp": "The host is locked. Unlock it on the host, or open its Tailscale address to unlock from here.",
   "conn.reverseControl": "{name} is controlling this device. Switching will disconnect its remote desktop sessions with this device.",
   "conn.kept": "Existing connection kept.",
   "toolbar.aria": "Desktop controls",
@@ -130,7 +137,7 @@ const EN_DICT = {
   "time.dayAgo": "{n}d ago",
   "wol.sentVia": "Wake packet sent via {host}",
   "wol.failed": "Could not wake device",
-  "panel.relayFixPrompt": "Read https://tailremote.com/SKILL.md and diagnose why TailRemote on {host} is relayed via {path}{detail}, then help me switch to a direct P2P connection.",
+  "panel.relayFixPrompt": "Diagnose why TailRemote on {host} is relayed via {path}{detail}, then help me switch to a direct P2P connection.",
   "mode.retina": "Retina",
   "mode.retinaAria": "Retina scaling",
   "mode.retinaNote": "macOS uses 1× or 2× scaling.",
@@ -454,6 +461,7 @@ export function localizeError(raw, code, status) {
   if (code === 'session-locked') {
     return t('conn.sessionLocked');
   }
+  if (code === 'boot-locking') return t('conn.hostStarting');
   const msg = typeof raw === 'string' ? raw.trim() : '';
   if (/^could not identify physical monitor\.?$/i.test(msg)) {
     return t('mode.noPhysicalMonitor');

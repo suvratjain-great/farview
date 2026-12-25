@@ -187,6 +187,8 @@ export function initOverlay({
   clearConnectOverlay = () => session?.clearConnectOverlay?.(),
   reveal,
   load,
+  onShowConnection,
+  onLocked,
 } = {}) {
   let hostUpdating = false;
   let terminalUpdate = false;
@@ -549,14 +551,15 @@ export function initOverlay({
     if (rtcStats) statusParts.push(rtcStats);
     const status = redactToken(statusParts.join(', '));
     if (isZh) {
-      return `参考 https://tailremote.com/SKILL.md 排查以下问题：\n平台: ${platform}\n版本: ${version}\n场景: ${ctx}\n错误: ${err}\n状态: ${status}`;
+      return `请排查以下 TailRemote 远程桌面问题：\n平台: ${platform}\n版本: ${version}\n场景: ${ctx}\n错误: ${err}\n状态: ${status}`;
     }
-    return `Troubleshoot this issue using https://tailremote.com/SKILL.md:\nPlatform: ${platform}\nVersion: ${version}\nContext: ${ctx}\nError: ${err}\nStatus: ${status}`;
+    return `Troubleshoot this TailRemote remote desktop issue:\nPlatform: ${platform}\nVersion: ${version}\nContext: ${ctx}\nError: ${err}\nStatus: ${status}`;
   }
 
   const showConnection = (title, failed = false, aiDiag = null) => {
     if (hostUpdating) return;
     const seq = ++connectionShowSeq;
+    onShowConnection?.();
     $('connectionSub').hidden = true;
     clearConnectOverlay();
     $('connection').hidden = false;
@@ -672,7 +675,7 @@ export function initOverlay({
     }, 4000);
   };
 
-  const { showAuth, showLocked } = initConnectionAuth({ showConnection, getHost, load });
+  const { showAuth, showLocked } = initConnectionAuth({ showConnection, getHost, load, onLocked });
 
   $('copyForAI').onclick = async () => {
     const diag = lastAIDiag;
