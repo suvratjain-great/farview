@@ -93,3 +93,15 @@ Wine, most pass; `test_session_bitrate`, `test_direct_network`,
 there because Wine lacks what they exercise, and `test_peer_discovery` needs
 Windows tools to run. They failed the same way before the rename, so none of
 these has been confirmed on any system.
+
+## Performance
+
+`diag\Compare-Farview.ps1` compares this host with TailRemote on one PC (CPU,
+memory, GPU engine use, a millisecond clock for glass-to-glass latency) and
+prints the per-stage video timings that `net.log` gets when a session ends. It is
+not part of the installer, and has not been run.
+
+The second process costs something that a single process does not.
+`tests/transfer_bench.py` measures it for file transfers and small requests, and
+`tests/ipc_bench/` the pipes alone on Linux; `test_body_flow` and
+`fuzz_frame_reader.cpp` cover the code that moves the data.

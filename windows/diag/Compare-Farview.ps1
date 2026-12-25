@@ -17,9 +17,11 @@ param(
     [string]$Mode = 'Report',
     [string]$Label = 'farview',
     [int]$Seconds = 60,
-    [string]$Results = (Join-Path $PSScriptRoot 'compare-results.csv')
+    [string]$Results
 )
 $ErrorActionPreference = 'Stop'
+# Not a parameter default: Windows PowerShell 5.1 can leave $PSScriptRoot empty there.
+if (-not $Results) { $Results = Join-Path $PSScriptRoot 'compare-results.csv' }
 
 function Get-HostProcesses {
     # TailRemote, Farview and Farview's network process, whichever are running.
@@ -137,8 +139,9 @@ function Show-Clock {
         $e.Graphics.FillRectangle([Drawing.Brushes]::Lime, $x, 240, 60, 60)
     })
     $form.Show()
-    Write-Host 'Put this window and the viewer side by side, take photos showing both clocks:'
-    Write-Host 'the difference between the two numbers is the glass-to-glass latency. Take ten and average.'
+    Write-Host 'Put this screen and the viewer''s screen side by side and photograph both clocks.'
+    Write-Host 'The difference between the numbers is the glass-to-glass latency. One photo is only good to'
+    Write-Host 'about a refresh or two, so take twenty and average.'
     while ($form.Visible) {
         $form.Invalidate()
         [Windows.Forms.Application]::DoEvents()
