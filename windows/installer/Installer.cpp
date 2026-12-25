@@ -14,6 +14,7 @@
 #include <d2d1.h>
 #include <dwrite.h>
 #include <wincodec.h>
+#include "SdkGaps.h"
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>

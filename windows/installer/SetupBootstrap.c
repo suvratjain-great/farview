@@ -9,14 +9,18 @@
 #define PAYLOAD_RES_ID 201
 
 /* Minimal CRT-free memory helpers */
+#ifdef _MSC_VER
 #pragma function(memset)
+#endif
 void *memset(void *dst, int val, size_t len) {
     unsigned char *p = (unsigned char *)dst;
     while (len--) *p++ = (unsigned char)val;
     return dst;
 }
 
+#ifdef _MSC_VER
 #pragma function(memcpy)
+#endif
 void *memcpy(void *dst, const void *src, size_t len) {
     unsigned char *d = (unsigned char *)dst;
     const unsigned char *s = (const unsigned char *)src;

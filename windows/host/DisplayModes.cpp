@@ -2,6 +2,7 @@
 #include "SmallContainers.h"
 #include "VirtualDisplay.h"
 #include <algorithm>
+#include <cstdlib>
 #include <functional>
 
 namespace tv::modes {
