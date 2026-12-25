@@ -46,7 +46,7 @@ Network:  tailnet: pid 1234, account S-1-5-19, integrity 4096, sandbox tier 1
 | :--- | :--- | :--- |
 | `account` | who the network process runs as | `S-1-5-19` (LOCAL SERVICE). Never `S-1-5-18` (SYSTEM) |
 | `integrity` | its integrity level | `4096` (Low) |
-| `sandbox tier` | 1 is the full sandbox | `1`. 2 or 3 works but is weaker: **send the log** |
+| `sandbox tier` | 1 is the full sandbox | `1`. 2, 3 or 4 works but is weaker: **send the log** |
 
 `NOT RUNNING` or `NOT ENFORCED` is a failure: go to section 8.
 
@@ -197,6 +197,7 @@ What the common lines mean:
 | `sandbox tier N: LogonUser(LocalService) failed` or `CreateRestrictedToken failed` | The token could not be built. |
 | `sandbox tier N: CreateProcessAsUser failed, error 5` | The account cannot read or run `FarviewNet.exe` where it is installed. |
 | `exited at startup with 0xC0000142` / `0xC0000022` | A DLL could not initialise, or access was denied, under that tier. |
+| `exited at startup with 0xE000nnnn` | The child could not read its pipe table (Windows error `nnnn`). |
 | `network process: cannot ... socket` / `cannot create a media transport` | The tier blocks networking; the next one is tried. |
 | `refusing to run the network process: ...` | The host's own check of the token failed. It did not run it. |
 | `could not be started; nothing is served over the network from it` | Every tier failed. There is no unsandboxed fallback. |

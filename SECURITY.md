@@ -68,7 +68,12 @@ contents, paths and session credentials.
 - **Other programs on the same PC.** The local management key, and connections
   from the computer's own addresses, can manage and query the host but cannot
   reach its screen, input, clipboard or files. Turning LAN mode on while Remote
-  unlock is on needs an administrator.
+  unlock is on needs an administrator. The next point is the exception.
+- **Known gap: a program that can reconfigure Tailscale.** If software on this PC
+  can add its own `tailscale serve --tcp` forward to port 17581, it can pose as
+  another of your devices and control the desktop, including lock and UAC screens
+  under Remote unlock. This comes from reading the code; it has not been
+  reproduced or closed. `tailscale serve status` should show only HTTPS 7443.
 - The installer adds firewall rules for `FarviewNet.exe`.
 
 ### Linux
