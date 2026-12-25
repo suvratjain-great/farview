@@ -5,9 +5,11 @@ Part of Farview, a modified version of TailRemote by Lewis Orton
 wlroots or portal capture and input, NVENC / VA-API / software encoding, a
 Wayland panel, clipboard sync, sleep inhibit and Wake-on-LAN.
 
-**This host has not been run on a real Linux desktop.** It builds, passes its
-unit and contract tests and packages as a `.deb`. Everything that needs a
-compositor, a GPU or a login manager is untested in this fork.
+**This host has not been run on a real Linux computer.** It builds, tests and
+installs on a clean Ubuntu 24.04, and worked in a virtual machine with a
+headless Sway and greetd (video, input, clipboard, upload, LAN mode, boot
+login and unlock). GNOME, KDE, Hyprland, GDM, SDDM, a GPU and audible sound are
+untested.
 
 ## Build and install
 
@@ -28,7 +30,13 @@ The build needs CMake 3.20+, Ninja, pkg-config, a C11 compiler, OpenSSL 3, and
 the Wayland, `wayland-protocols`, libdrm and PAM headers. PipeWire, `libsystemd`
 and `libei` headers are optional to the build but leave features out when
 missing (audio, portal capture and input, unlock, virtual display input), so
-install them.
+install them. The tests also need `libxkbcommon0`, `curl` and an H.264 library
+(`libx264-dev`).
+
+On Sway, Hyprland and other wlroots compositors, enabling the service is not
+enough: add `exec systemctl --user start farview-host.service` to the Sway config
+(Hyprland: `exec-once = ...`). See
+[the main README](../README.md#start-it).
 
 ## First connection
 
@@ -84,8 +92,13 @@ sudo farview-boot-login disable
 This logs you in automatically at boot and locks the screen at once. If the lock
 cannot be confirmed, the session is ended; if the guard cannot run, the automatic
 login is removed. Viewers are refused until the lock is confirmed. It is written
-for GDM, SDDM and greetd, Wayland only; wlroots compositors need `swaylock`.
-Removing the package turns it off.
+for GDM, SDDM and greetd, Wayland only; wlroots compositors need `swaylock`, and
+the line in their config that starts the host (above). Removing the package
+turns it off.
+
+`disable` refuses, and leaves the lock guard in place, if an automatic login for
+that user is still configured afterwards (for example because another tool
+rewrote the display manager's file). Remove that setting and run it again.
 
 The tradeoffs:
 

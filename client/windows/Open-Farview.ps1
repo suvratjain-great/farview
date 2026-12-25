@@ -30,6 +30,13 @@ if (-not [Uri]::TryCreate([string]$config.url, [UriKind]::Absolute, [ref]$uri) -
 # Only the origin is probed, so the access token stays out of the probe.
 $origin = $uri.GetLeftPart([UriPartial]::Authority) + '/'
 
+# Windows PowerShell 5.1 can default to TLS 1.0, which the host's HTTPS address refuses.
+# 0 means "let Windows choose", which already includes TLS 1.2.
+if ([int][Net.ServicePointManager]::SecurityProtocol -ne 0) {
+    [Net.ServicePointManager]::SecurityProtocol =
+        [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+}
+
 # Ready means the Farview host answers, not merely that a proxy in front of it does.
 function Test-HostReady {
     try {

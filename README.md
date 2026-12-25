@@ -16,10 +16,10 @@ own local network, with no relay server and no account beyond Tailscale's.
 
 | | |
 | :--- | :--- |
-| **Linux** | Builds, passes its unit and contract tests, and packages as a `.deb`. **Never run on a real Linux desktop**: screen capture, input, audio, hardware encoding, virtual displays, unlock and boot login are untested. |
+| **Linux** | Builds, tests and installs from the steps below on a clean Ubuntu 24.04. In a virtual machine with a headless Sway, the viewer got video, sent mouse and keyboard input, and unlocked the screen after a reboot with boot login (greetd). **Never run on a real Linux computer**: GNOME, KDE, Hyprland, GDM, SDDM, GPU encoding and audible sound are untested. |
 | **Windows** | Cross-compiles on Linux; some tests and the silent installer have run under Wine. **Never run on real Windows.** Work through [docs/WINDOWS-CHECKLIST.md](docs/WINDOWS-CHECKLIST.md) before relying on it. |
-| **Viewer (browser)** | Automated tests and a headless Chromium smoke test. Not tried against a real host. |
-| **Over Tailscale** | Not tried end to end. |
+| **Viewer (browser)** | Automated tests, a headless Chromium smoke test, and headless Chrome against the Linux host above. Not tried against a Windows host. |
+| **Over Tailscale** | Not tried end to end; a stand-in for `tailscale serve` was used. |
 
 Set it up while you can still reach both computers in person.
 
@@ -56,7 +56,8 @@ On the computer you want to control, in a copy of this source tree:
 ```sh
 sudo apt install build-essential cmake ninja-build pkg-config python3 dpkg-dev \
   wayland-protocols libwayland-dev libdrm-dev libssl-dev libpam0g-dev \
-  libpipewire-0.3-dev libsystemd-dev libei-dev
+  libpipewire-0.3-dev libsystemd-dev libei-dev \
+  libxkbcommon0 curl libx264-dev      # the last three are needed by the tests
 
 cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build linux/build
@@ -80,6 +81,18 @@ The Arch package has not been built or installed for this fork.
 ```sh
 systemctl --user enable --now farview-host.service
 farview status
+```
+
+**Sway, Hyprland and other wlroots compositors** do not start enabled services at
+login by themselves. Without the matching line below the host is not running
+after a reboot, and nothing can connect:
+
+```
+# ~/.config/sway/config, below the "include /etc/sway/config.d/*" line
+exec systemctl --user start farview-host.service
+
+# ~/.config/hypr/hyprland.conf
+exec-once = systemctl --user start farview-host.service
 ```
 
 `farview` with no arguments opens the panel. More in
