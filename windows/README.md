@@ -34,7 +34,7 @@ and `wake`; `farview --help` lists the options. Setup accepts `/VERYSILENT`,
 `Farview.exe` captures, encodes, injects input, moves files and holds the
 settings. What arrives from the network (HTTP, STUN/ICE, DTLS, SRTP/RTCP, SCTP,
 SDP) is parsed by `FarviewNet.exe`, which it starts with a restricted,
-low-integrity token and talks to only over inherited pipes. Under Remote unlock
+low-integrity token and talks to only over pipes it hands to that process. Under Remote unlock
 the first runs as `SYSTEM` and the second as `LOCAL SERVICE` in session 0. If the
 second cannot be started that way, nothing is served: there is no in-process
 fallback. Both files must be installed together.
