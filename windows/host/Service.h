@@ -23,6 +23,7 @@ struct ServiceStartResult {
 };
 void wakeDisplay();
 bool syncInputDesktop();
+void setRemoteSasEvent(const std::wstring& name);
 bool triggerRemoteSas();
 bool serviceInstalled();
 bool serviceManaged();

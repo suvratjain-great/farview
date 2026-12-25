@@ -153,7 +153,6 @@ add_library(host STATIC
   host/WakeOnLAN.cpp
   host/I18n.cpp
   host/updater/Updater.cpp
-  host/updater/UpdaterApply.cpp
   host/VirtualDisplay.cpp
   host/VirtualDisplayPackage.cpp
 )
@@ -261,6 +260,11 @@ if(TAILREMOTE_BUILD_TESTS)
   target_link_libraries(test_wake_on_lan PRIVATE host)
   add_test(NAME test_wake_on_lan COMMAND test_wake_on_lan)
 
+  # Header-only security policy; also builds with any C++20 compiler.
+  add_executable(test_security_policy tests/test_security_policy.cpp)
+  target_include_directories(test_security_policy PRIVATE host)
+  add_test(NAME test_security_policy COMMAND test_security_policy)
+
   add_executable(test_direct_network tests/test_direct_network.cpp)
   target_link_libraries(test_direct_network PRIVATE host)
   add_test(NAME test_direct_network COMMAND test_direct_network)
@@ -316,7 +320,7 @@ if(TAILREMOTE_BUILD_TESTS)
   add_test(NAME test_wgc_seh COMMAND test_wgc_seh)
 
   if(MSVC)
-    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
+    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_security_policy test_direct_network test_input test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
       target_compile_options(${_tv_test} PRIVATE /utf-8)
     endforeach()
   endif()

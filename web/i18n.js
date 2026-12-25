@@ -1,4 +1,4 @@
-export const I18N_VERSION = '84054103a875';
+export const I18N_VERSION = '1da10a51a465';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -13,7 +13,8 @@ export const SUPPORTED_LOCALES = [
 ];
 
 const SUPPORTED_SET = new Set(SUPPORTED_LOCALES);
-const DEFAULT_CDN_BASE = 'https://dl.tailremote.com/i18n';
+// Served by the host itself, next to the rest of the web UI.
+const DEFAULT_PACK_BASE = '/i18n';
 const DEFAULT_FETCH_TIMEOUT_MS = 4000;
 const STORAGE_PREFIX = 'tailremote.i18n.';
 
@@ -46,6 +47,7 @@ const EN_DICT = {
   "conn.authPlaceholder": "Access code",
   "conn.connect": "Connect",
   "conn.badToken": "Incorrect passcode.",
+  "conn.unencrypted": "This connection is not encrypted. Use it only on a network you trust.",
   "conn.switchDirection": "Disconnect and switch",
   "conn.cancel": "Cancel",
   "conn.reconnect": "Reconnect",
@@ -248,7 +250,7 @@ function resolveBaseUrl() {
   if (typeof custom === 'string' && custom.trim()) {
     return custom.trim().replace(/\/+$/, '');
   }
-  return DEFAULT_CDN_BASE;
+  return DEFAULT_PACK_BASE;
 }
 
 function resolveTimeoutMs() {

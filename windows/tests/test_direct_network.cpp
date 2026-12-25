@@ -347,34 +347,41 @@ int main() {
     }
 
     {
+        // Direct mode is off until the settings say otherwise.
         auto emptyDoc = JsonDoc::parse("{}");
-        auto unsetNoTS = parseDirectConfig(emptyDoc.root(), false);
-        CHECK(unsetNoTS.enabled);
-        CHECK(unsetNoTS.port == DirectConfig::kDefaultPort);
-
-        auto unsetWithTS = parseDirectConfig(emptyDoc.root(), true);
-        CHECK(!unsetWithTS.enabled);
-        CHECK(unsetWithTS.port == DirectConfig::kDefaultPort);
+        auto unset = parseDirectConfig(emptyDoc.root());
+        CHECK(!unset.enabled);
+        CHECK(unset.port == DirectConfig::kDefaultPort);
 
         auto missingBoolDoc = JsonDoc::parse(R"({"directNetwork":{"port":8444}})");
-        CHECK(parseDirectConfig(missingBoolDoc.root(), false).enabled);
-        CHECK(!parseDirectConfig(missingBoolDoc.root(), true).enabled);
+        CHECK(!parseDirectConfig(missingBoolDoc.root()).enabled);
+        CHECK(parseDirectConfig(missingBoolDoc.root()).port == 8444);
 
-        auto explicitFalseDoc = JsonDoc::parse(R"({"directNetwork":{"enabled":false,"port":7444,"token":"A3K9M7"}})");
-        auto explicitFalseNoTS = parseDirectConfig(explicitFalseDoc.root(), false);
-        CHECK(!explicitFalseNoTS.enabled);
-        CHECK(explicitFalseNoTS.token == "A3K9M7");
+        const std::string token = "0123456789ABCDEFGHJKMNPQRS";
+        auto explicitFalseDoc = JsonDoc::parse(
+            R"({"directNetwork":{"enabled":false,"port":7444,"token":"0123456789ABCDEFGHJKMNPQRS"}})");
+        auto explicitFalse = parseDirectConfig(explicitFalseDoc.root());
+        CHECK(!explicitFalse.enabled);
+        CHECK(explicitFalse.token == token);
 
-        auto partialFalseDoc = JsonDoc::parse(R"({"directNetwork":{"enabled":false}})");
-        auto partialFalseNoTS = parseDirectConfig(partialFalseDoc.root(), false);
-        CHECK(!partialFalseNoTS.enabled);
-        CHECK(partialFalseNoTS.port == DirectConfig::kDefaultPort);
+        auto explicitTrueDoc = JsonDoc::parse(
+            R"({"directNetwork":{"enabled":true,"port":8444,"token":"0123456789ABCDEFGHJKMNPQRS"}})");
+        auto explicitTrue = parseDirectConfig(explicitTrueDoc.root());
+        CHECK(explicitTrue.enabled);
+        CHECK(explicitTrue.port == 8444);
+        CHECK(explicitTrue.token == token);
 
-        auto explicitTrueDoc = JsonDoc::parse(R"({"directNetwork":{"enabled":true,"port":8444,"token":"B4M7N9"}})");
-        auto explicitTrueWithTS = parseDirectConfig(explicitTrueDoc.root(), true);
-        CHECK(explicitTrueWithTS.enabled);
-        CHECK(explicitTrueWithTS.port == 8444);
-        CHECK(explicitTrueWithTS.token == "B4M7N9");
+        // A 6-character passcode marks a self-enabled legacy setup: off, new token.
+        auto legacyDoc = JsonDoc::parse(R"({"directNetwork":{"enabled":true,"port":8444,"token":"B4M7N9"}})");
+        auto legacy = parseDirectConfig(legacyDoc.root());
+        CHECK(!legacy.enabled);
+        CHECK(legacy.token.empty());
+        CHECK(legacy.port == 8444);
+
+        std::string err;
+        const auto first = generateDirectToken(&err);
+        CHECK(isGeneratedDirectToken(first));
+        CHECK(first != generateDirectToken(&err));
     }
 
     std::puts("test_direct_network: ALL PASSED");

@@ -6,7 +6,6 @@
 #include "WinFs.h"
 #include <windows.h>
 #include <shellapi.h>
-#include "Json.h"
 #include <algorithm>
 #include <cctype>
 #include <utility>
@@ -41,15 +40,6 @@ std::string toLowerAscii(std::string s) {
     return s;
 }
 
-std::string driverPlatformKey() {
-    return "windows-x64-vdd";
-}
-
-bool httpGetString(const std::wstring& url, std::string& out, int timeoutMs) {
-    std::string err;
-    return tv::http::getString(url, out, err, L"TailRemote-VDD/1.0", nullptr, 2 * 1024 * 1024, timeoutMs, timeoutMs);
-}
-
 bool httpDownloadFile(const std::wstring& url, const std::wstring& dest, std::string& error) {
     return tv::http::downloadFile(url, dest, error, L"TailRemote-VDD/1.0", 64ULL * 1024ULL * 1024ULL, 10000, 15000);
 }
@@ -72,84 +62,10 @@ DriverSpec pinnedDriverSpec() {
     return {
         "26.12.3",
         {
-            "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/26.12.3/VirtualDisplayDriver-x64.Driver.Only.zip",
-            "https://dl.tailremote.com/drivers/vdd/26.12.3/VirtualDisplayDriver-x64.Driver.Only.zip"
+            "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/26.12.3/VirtualDisplayDriver-x64.Driver.Only.zip"
         },
         "9238068c6288e05445381e7bfb111d71e1a554d44f5f9293d5156d181c83c066"
     };
-}
-
-bool isApprovedVddMirrorUrl(std::string_view url) {
-    if (url.size() <= 8) return false;
-    for (unsigned char c : url) {
-        if (c <= 0x20 || c >= 0x7f) return false;
-    }
-    const std::string scheme = toLowerAscii(std::string(url.substr(0, 8)));
-    if (scheme != "https://") return false;
-
-    const std::string_view rest = url.substr(8);
-    const size_t slash = rest.find('/');
-    if (slash == std::string_view::npos || slash == 0 || slash + 1 >= rest.size()) return false;
-    const std::string_view authority = rest.substr(0, slash);
-    if (authority.find('@') != std::string_view::npos ||
-        authority.find('\\') != std::string_view::npos ||
-        authority.find('?') != std::string_view::npos ||
-        authority.find('#') != std::string_view::npos) {
-        return false;
-    }
-
-    std::string_view hostView = authority;
-    const size_t colon = authority.find(':');
-    if (colon != std::string_view::npos) {
-        if (authority.substr(colon) != ":443") return false;
-        hostView = authority.substr(0, colon);
-    }
-    if (hostView.empty()) return false;
-
-    const std::string host = toLowerAscii(std::string(hostView));
-    static constexpr std::string_view kAllowedHosts[] = {
-        "github.com",
-        "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com",
-        "dl.tailremote.com",
-    };
-    for (const auto allowed : kAllowedHosts) {
-        if (host == allowed) return true;
-    }
-    return false;
-}
-
-DriverSpec mergeRemoteDriverManifest(const DriverSpec& pinned, std::string_view manifestJson) {
-    DriverSpec spec = pinned;
-    if (manifestJson.empty()) return spec;
-    auto doc = JsonDoc::parse(std::string(manifestJson));
-    const auto key = driverPlatformKey();
-    if (auto d = doc["drivers"][key]; d.isObject()) {
-        const std::string remoteSha = toLowerAscii(d.str("sha256"));
-        if (!remoteSha.empty() && remoteSha != toLowerAscii(pinned.sha256)) {
-            return spec;
-        }
-        std::vector<std::string> urls;
-        d["urls"].forEachArray([&](JsonVal u) {
-            if (u.isString()) {
-                auto s = u.str();
-                if (isApprovedVddMirrorUrl(s)) urls.push_back(std::move(s));
-            }
-        });
-        if (!urls.empty()) {
-            spec.urls = std::move(urls);
-        }
-    }
-    return spec;
-}
-
-DriverSpec resolveDriverSpec() {
-    auto spec = pinnedDriverSpec();
-    std::string body;
-    if (httpGetString(updater::kManifestUrl, body, 3000)) {
-        spec = mergeRemoteDriverManifest(spec, body);
-    }
-    return spec;
 }
 
 namespace detail {
@@ -239,7 +155,7 @@ PreparedDriver prepareVerifiedDriverPackage(const std::wstring& stagePrefix,
                                             const std::function<void(const std::string&)>& onStage) {
     PreparedDriver out;
     if (onStage) onStage("downloading");
-    auto spec = resolveDriverSpec();
+    const auto spec = pinnedDriverSpec();
 
     out.workDir = fs::createProtectedStagingDir(L"TailRemoteVDD-" + stagePrefix, isProcessElevated());
     if (out.workDir.empty()) {

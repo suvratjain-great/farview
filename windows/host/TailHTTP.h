@@ -1,4 +1,5 @@
 #pragma once
+#include "ConnectionSlots.h"
 #include "SmallContainers.h"
 #include "../../shared/transfer_pacer.h"
 #include <winsock2.h>
@@ -9,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace tv::http {
@@ -51,6 +53,11 @@ struct Response {
     uint64_t fileSize{};
     std::function<bool(const Sink&)> provider;
     const std::atomic<bool>* stopFlag = nullptr;
+    // Set by the pre-routing handler once the request is authenticated; its
+    // connection is then never closed to make room for another. `client` names
+    // who is behind it (empty: the local machine).
+    bool authorized = false;
+    std::string client;
     void set_header(std::string key, std::string value) { headers[std::move(key)] = std::move(value); }
     void set_content(std::string data, std::string type);
     bool file(const std::wstring& path, std::string type);
@@ -71,6 +78,8 @@ public:
     void Post(std::string path, Handler h) { routes.push_back({"POST", std::move(path), std::move(h), {}}); }
     void Post(std::string path, StreamHandler h) { routes.push_back({"POST", std::move(path), {}, std::move(h)}); }
     void set_pre_routing_handler(PreRoute h) { pre = std::move(h); }
+    // Connections from addresses the filter refuses are closed unread.
+    void set_accept_filter(std::function<bool(std::string_view)> f) { acceptFilter = std::move(f); }
     void mount(const std::wstring& path);
     int bind_to_any_port(const char* address) { return bind(address, 0); }
     bool bind_to_port(const char* address, int port) { return bind(address, port) > 0; }
@@ -79,16 +88,19 @@ public:
 private:
     struct Route { std::string method, path; Handler handler; StreamHandler stream; };
     int bind(const char*, int);
-    void serve(SOCKET, std::string, int);
+    void serve(SOCKET, uint64_t id, std::string, int);
+    void closeWorker(uint64_t id);
     bool staticFile(const std::string&, Response&) const;
     std::wstring root;
     std::vector<Route> routes;
     PreRoute pre;
+    std::function<bool(std::string_view)> acceptFilter;
     bool wsaOk_ = false;
     SOCKET listener = INVALID_SOCKET;
     std::atomic<bool> stopping_{false};
     std::mutex mutex;
     std::condition_variable done;
-    std::vector<SOCKET> workers;
+    std::vector<std::pair<uint64_t, SOCKET>> workers;
+    ConnectionSlots slots;
 };
 } // namespace tv::http

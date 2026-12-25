@@ -27,6 +27,7 @@
   "conn.authPlaceholder": "Código de acceso",
   "conn.connect": "Conectar",
   "conn.badToken": "Token incorrecto.",
+  "conn.unencrypted": "Esta conexión no está cifrada. Úsala solo en una red de confianza.",
   "conn.switchDirection": "Desconectar y cambiar",
   "conn.cancel": "Cancelar",
   "conn.reconnect": "Reconectar",

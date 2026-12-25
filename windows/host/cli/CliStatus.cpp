@@ -61,10 +61,7 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
     auto status = statusDoc.root();
     std::string url = status.str("url");
     std::string netErr = status.str("networkError");
-    auto updateObj = status["update"];
-    std::string version = updateObj.str("current");
-    if (version.empty()) version = updateObj.str("currentVersion");
-    std::string availableVersion = updateObj.str("available");
+    const std::string version = status.str("version");
     auto displays = status["displays"];
     auto directObj = status["direct"];
     const bool directEnabled = directObj.boolean("enabled", false);
@@ -116,12 +113,7 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
 
     std::fprintf(stdout, "Device:   %s\n", status.str("name", "This PC").c_str());
     if (!version.empty()) {
-        if (!availableVersion.empty() && availableVersion != version) {
-            std::fprintf(stdout, "Version:  %s (%s available; run `tailremote update`)\n",
-                         version.c_str(), availableVersion.c_str());
-        } else {
-            std::fprintf(stdout, "Version:  %s\n", version.c_str());
-        }
+        std::fprintf(stdout, "Version:  %s\n", version.c_str());
     }
     {
         std::string codecs;
@@ -305,9 +297,6 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
         for (const auto& item : hints) {
             std::fprintf(stdout, "  - %s\n", item.c_str());
         }
-    }
-    if (!actions.empty() || !hints.empty()) {
-        std::fputs("\nHelp:     https://tailremote.com/SKILL.md\n", stdout);
     }
     std::fflush(stdout);
     return 0;

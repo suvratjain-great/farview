@@ -73,7 +73,7 @@ constexpr char kEnBlob[] =
     "Copied\0"
     "Direct Network\0"
     "Also allow Wi-Fi, EasyTier, NetBird, or WireGuard\0"
-    "All interfaces active · choose an address to share\0"
+    "Unencrypted. Use only on networks you trust.\0"
     "Click to change port\0"
     "Direct Network Port\0"
     "1024–65535 (excluding 7443 and 17581)\0"
