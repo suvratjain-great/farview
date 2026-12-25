@@ -9,7 +9,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="2.0.0"
-CACHE="${TAILREMOTE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/tailremote-mingw}"
+CACHE="${FARVIEW_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/farview-mingw}"
 OUT="$ROOT/dist"
 JOBS="${JOBS:-$(nproc)}"
 TESTS=OFF
@@ -60,43 +60,43 @@ configure() { # <setup payload or empty>
     cmake -S "$ROOT/windows" -B "$BUILD" -G Ninja \
         -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
         -DCMAKE_BUILD_TYPE=Release \
-        -DTAILREMOTE_VERSION="$VERSION" \
-        -DTAILREMOTE_BUILD_TESTS="$TESTS" \
-        -DTAILREMOTE_HTTP_TESTS="$TESTS" \
-        -DTAILREMOTE_SETUP_PAYLOAD="$1"
+        -DFARVIEW_VERSION="$VERSION" \
+        -DFARVIEW_BUILD_TESTS="$TESTS" \
+        -DFARVIEW_HTTP_TESTS="$TESTS" \
+        -DFARVIEW_SETUP_PAYLOAD="$1"
 }
 configure ""
 cmake --build "$BUILD" --parallel "$JOBS"
 
-STAGE="$(mktemp -d "${TMPDIR:-/tmp}/tailremote-stage.XXXXXXXX")"
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/farview-stage.XXXXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
-BUNDLE="$STAGE/TailRemote"
+BUNDLE="$STAGE/Farview"
 mkdir -p "$BUNDLE"
-cp "$BUILD/TailRemote.exe" "$BUILD/TailRemoteNet.exe" "$BUILD/tailremote.com" "$BUNDLE/"
+cp "$BUILD/Farview.exe" "$BUILD/FarviewNet.exe" "$BUILD/farview.com" "$BUNDLE/"
 cp -R "$ROOT/web" "$BUNDLE/Web"
 rm -f "$BUNDLE/Web/icon-180.png"
 python3 "$ROOT/scripts/minify-web.py" "$BUNDLE/Web"
-cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_LICENSES.md" "$BUNDLE/"
+cp "$ROOT/LICENSE" "$ROOT/NOTICE.md" "$ROOT/THIRD_PARTY_LICENSES.md" "$BUNDLE/"
 # These binaries statically link the MinGW-w64 runtime, whose license asks for this notice.
 NOTICE="$LLVM_MINGW_ROOT/x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt"
 [[ -f "$NOTICE" ]] || { echo "Missing MinGW-w64 runtime license: $NOTICE" >&2; exit 1; }
 { printf '\n---\n\n```text\n'; cat "$NOTICE"; printf '\n```\n'; } >> "$BUNDLE/THIRD_PARTY_LICENSES.md"
 
-ZIP="$OUT/TailRemote-$VERSION-windows-x64.zip"
-SETUP="$OUT/TailRemote-$VERSION-windows-x64-setup.exe"
+ZIP="$OUT/Farview-$VERSION-windows-x64.zip"
+SETUP="$OUT/Farview-$VERSION-windows-x64-setup.exe"
 rm -f "$ZIP" "$SETUP"
 PYTHONPATH="$PYDEPS" python3 "$ROOT/windows/package_payload.py" zip "$BUNDLE" "$ZIP"
 PAYLOAD="$CACHE/payload.trl2"
 python3 "$ROOT/windows/package_payload.py" payload "$BUNDLE" "$PAYLOAD"
 configure "$PAYLOAD"
-cmake --build "$BUILD" --parallel "$JOBS" --target TailRemote.Setup
-cp "$BUILD/TailRemote.Setup.exe" "$SETUP"
+cmake --build "$BUILD" --parallel "$JOBS" --target Farview.Setup
+cp "$BUILD/Farview.Setup.exe" "$SETUP"
 
 python3 "$ROOT/scripts/verify-windows-binaries.py" --version "$VERSION" --payload "$PAYLOAD" \
-    "$BUILD/TailRemote.exe" "$BUILD/TailRemoteNet.exe" "$BUILD/tailremote.com" "$SETUP"
+    "$BUILD/Farview.exe" "$BUILD/FarviewNet.exe" "$BUILD/farview.com" "$SETUP"
 
-echo "Binaries:  $BUILD/TailRemote.exe  $BUILD/TailRemoteNet.exe  $BUILD/tailremote.com"
+echo "Binaries:  $BUILD/Farview.exe  $BUILD/FarviewNet.exe  $BUILD/farview.com"
 echo "Zip:       $ZIP"
 echo "Setup:     $SETUP"
-echo "Sizes (bytes): app $(stat -c %s "$BUNDLE/TailRemote.exe"), network process $(stat -c %s "$BUNDLE/TailRemoteNet.exe"), web $(find "$BUNDLE/Web" -type f -printf '%s\n' |
+echo "Sizes (bytes): app $(stat -c %s "$BUNDLE/Farview.exe"), network process $(stat -c %s "$BUNDLE/FarviewNet.exe"), web $(find "$BUNDLE/Web" -type f -printf '%s\n' |
     awk '{n += $1} END {print n}'), zip $(stat -c %s "$ZIP"), setup $(stat -c %s "$SETUP") (soft budget 500000)"

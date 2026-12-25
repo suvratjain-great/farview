@@ -1,12 +1,12 @@
 cmake_minimum_required(VERSION 3.24)
-set(TAILREMOTE_VERSION "2.0.0" CACHE STRING "Release version (e.g. 1.0.2 or v1.0.2)")
-string(REGEX REPLACE "^[vV]" "" _tv_ver "${TAILREMOTE_VERSION}")
+set(FARVIEW_VERSION "2.0.0" CACHE STRING "Release version (e.g. 1.0.2 or v1.0.2)")
+string(REGEX REPLACE "^[vV]" "" _tv_ver "${FARVIEW_VERSION}")
 if(_tv_ver MATCHES "^([0-9]+\\.[0-9]+\\.[0-9]+)")
   set(TV_NUMERIC_VERSION "${CMAKE_MATCH_1}")
 else()
   set(TV_NUMERIC_VERSION "2.0.0")
 endif()
-project(TailRemoteWindows VERSION ${TV_NUMERIC_VERSION} LANGUAGES C CXX RC)
+project(FarviewWindows VERSION ${TV_NUMERIC_VERSION} LANGUAGES C CXX RC)
 function(tv_add_version_rc target desc internal orig)
   set(TV_FILE_DESCRIPTION "${desc}")
   set(TV_INTERNAL_NAME "${internal}")
@@ -29,7 +29,7 @@ if(MSVC)
     string(REGEX REPLACE "(^| )[/-]Ob[0-9]" "" ${_flag_var} "${${_flag_var}}")
   endforeach()
   set(_tv_is_mixed_target "$<OR:$<STREQUAL:$<TARGET_PROPERTY:NAME>,media>,$<STREQUAL:$<TARGET_PROPERTY:NAME>,rtc>,$<STREQUAL:$<TARGET_PROPERTY:NAME>,tailrtc>>")
-  set(_tv_is_setup_target "$<STREQUAL:$<TARGET_PROPERTY:NAME>,TailRemote.Setup>")
+  set(_tv_is_setup_target "$<STREQUAL:$<TARGET_PROPERTY:NAME>,Farview.Setup>")
   add_compile_options(
     $<$<CONFIG:Release>:/O1>
     $<$<AND:$<CONFIG:Release>,$<NOT:${_tv_is_mixed_target}>>:/Ob0>
@@ -174,23 +174,23 @@ target_link_libraries(netsandbox PUBLIC host)
 
 # The network process: every byte from the network is parsed here, and nothing
 # else is linked in. It must not import user32 (win32k calls are forbidden to it).
-add_executable(TailRemoteNet WIN32
+add_executable(FarviewNet WIN32
   host/net/child/ChildMain.cpp
   host/net/child/ChildHttp.cpp
   host/net/child/ChildRtc.cpp
   host/net/HttpFront.cpp
   $<TARGET_OBJECTS:noeh_stubs>
 )
-tv_add_version_rc(TailRemoteNet "TailRemote network process" "TailRemoteNet" "TailRemoteNet.exe")
-target_include_directories(TailRemoteNet PRIVATE host host/net)
-target_compile_definitions(TailRemoteNet PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00)
-target_compile_options(TailRemoteNet PRIVATE /utf-8)
+tv_add_version_rc(FarviewNet "Farview network process" "FarviewNet" "FarviewNet.exe")
+target_include_directories(FarviewNet PRIVATE host host/net)
+target_compile_definitions(FarviewNet PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00)
+target_compile_options(FarviewNet PRIVATE /utf-8)
 if(MSVC)
-  target_link_options(TailRemoteNet PRIVATE $<$<NOT:$<CONFIG:Debug>>:/NODEFAULTLIB:libucrt.lib>)
+  target_link_options(FarviewNet PRIVATE $<$<NOT:$<CONFIG:Debug>>:/NODEFAULTLIB:libucrt.lib>)
 endif()
-target_link_libraries(TailRemoteNet PRIVATE tailrtc ws2_32 bcrypt advapi32 $<$<NOT:$<CONFIG:Debug>>:ucrt.lib>)
+target_link_libraries(FarviewNet PRIVATE tailrtc ws2_32 bcrypt advapi32 $<$<NOT:$<CONFIG:Debug>>:ucrt.lib>)
 
-add_executable(TailRemote WIN32
+add_executable(Farview WIN32
   host/net/SandboxStrict.cpp
   host/Main.cpp
   Packaging/Icon.rc
@@ -213,47 +213,47 @@ add_executable(TailRemote WIN32
   installer/LzmaBcj.c
   installer/TarUnpack.c
 )
-tv_add_version_rc(TailRemote "TailRemote" "TailRemote" "TailRemote.exe")
-target_include_directories(TailRemote PRIVATE host panel installer ../shared)
-target_link_libraries(TailRemote PRIVATE netsandbox host comctl32 d2d1 dwrite uiautomationcore userenv)
+tv_add_version_rc(Farview "Farview" "Farview" "Farview.exe")
+target_include_directories(Farview PRIVATE host panel installer ../shared)
+target_link_libraries(Farview PRIVATE netsandbox host comctl32 d2d1 dwrite uiautomationcore userenv)
 
-add_executable(tailremote-cli host/cli/CliMain.c)
-tv_add_version_rc(tailremote-cli "TailRemote CLI" "tailremote" "tailremote.com")
-target_compile_definitions(tailremote-cli PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-target_compile_options(tailremote-cli PRIVATE /GS- /utf-8)
-target_link_options(tailremote-cli PRIVATE /NODEFAULTLIB /ENTRY:mainCRTStartup /SUBSYSTEM:CONSOLE)
-target_link_libraries(tailremote-cli PRIVATE kernel32)
-set_target_properties(tailremote-cli PROPERTIES OUTPUT_NAME "tailremote" SUFFIX ".com")
+add_executable(farview-cli host/cli/CliMain.c)
+tv_add_version_rc(farview-cli "Farview CLI" "farview" "farview.com")
+target_compile_definitions(farview-cli PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+target_compile_options(farview-cli PRIVATE /GS- /utf-8)
+target_link_options(farview-cli PRIVATE /NODEFAULTLIB /ENTRY:mainCRTStartup /SUBSYSTEM:CONSOLE)
+target_link_libraries(farview-cli PRIVATE kernel32)
+set_target_properties(farview-cli PROPERTIES OUTPUT_NAME "farview" SUFFIX ".com")
 
 add_custom_target(sync_web ALL
-  COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:TailRemote>/Web"
+  COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:Farview>/Web"
   COMMAND ${CMAKE_COMMAND} -E copy_directory
-    "${CMAKE_CURRENT_SOURCE_DIR}/../web" "$<TARGET_FILE_DIR:TailRemote>/Web")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../web" "$<TARGET_FILE_DIR:Farview>/Web")
 
-add_executable(TailRemote.Setup WIN32 Packaging/Icon.rc installer/SetupBootstrap.c installer/LzmaBcj.c installer/TarUnpack.c installer/app.manifest)
-tv_add_version_rc(TailRemote.Setup "TailRemote Setup" "TailRemote.Setup" "TailRemote-Setup.exe")
-target_compile_options(TailRemote.Setup PRIVATE /O1 /GS- /utf-8)
-target_compile_definitions(TailRemote.Setup PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-target_link_options(TailRemote.Setup PRIVATE /NODEFAULTLIB /ENTRY:wWinMainCRTStartup /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF=10 /INCREMENTAL:NO)
-target_link_libraries(TailRemote.Setup PRIVATE kernel32 user32)
+add_executable(Farview.Setup WIN32 Packaging/Icon.rc installer/SetupBootstrap.c installer/LzmaBcj.c installer/TarUnpack.c installer/app.manifest)
+tv_add_version_rc(Farview.Setup "Farview Setup" "Farview.Setup" "Farview-Setup.exe")
+target_compile_options(Farview.Setup PRIVATE /O1 /GS- /utf-8)
+target_compile_definitions(Farview.Setup PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+target_link_options(Farview.Setup PRIVATE /NODEFAULTLIB /ENTRY:wWinMainCRTStartup /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF=10 /INCREMENTAL:NO)
+target_link_libraries(Farview.Setup PRIVATE kernel32 user32)
 
-option(TAILREMOTE_HTTP_TESTS "Build isolated raw TCP HTTP contract fixture" OFF)
-if(TAILREMOTE_HTTP_TESTS)
-  add_executable(tailremote-http-test ../tests/windows/http-test-host.cpp ../tests/windows/sandbox_advisory.cpp
+option(FARVIEW_HTTP_TESTS "Build isolated raw TCP HTTP contract fixture" OFF)
+if(FARVIEW_HTTP_TESTS)
+  add_executable(farview-http-test ../tests/windows/http-test-host.cpp ../tests/windows/sandbox_advisory.cpp
     Packaging/Icon.rc)
-  target_include_directories(tailremote-http-test PRIVATE host)
-  target_link_libraries(tailremote-http-test PRIVATE netsandbox host)
-  add_dependencies(tailremote-http-test TailRemoteNet)
+  target_include_directories(farview-http-test PRIVATE host)
+  target_link_libraries(farview-http-test PRIVATE netsandbox host)
+  add_dependencies(farview-http-test FarviewNet)
 
   # Media path through the two processes, with a browser as the peer.
   add_executable(rtc-proxy-host ../tests/windows/rtc-proxy-host.cpp ../tests/windows/sandbox_advisory.cpp)
   target_include_directories(rtc-proxy-host PRIVATE host)
   target_link_libraries(rtc-proxy-host PRIVATE netsandbox host)
-  add_dependencies(rtc-proxy-host TailRemoteNet)
+  add_dependencies(rtc-proxy-host FarviewNet)
 endif()
 
-option(TAILREMOTE_BUILD_TESTS "Build Windows unit tests" OFF)
-if(TAILREMOTE_BUILD_TESTS)
+option(FARVIEW_BUILD_TESTS "Build Windows unit tests" OFF)
+if(FARVIEW_BUILD_TESTS)
   enable_testing()
 
   add_executable(test_media_clock ../tests/media/media_clock_contract.c)

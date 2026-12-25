@@ -77,11 +77,11 @@ PY
 # a plain magic packet is the fallback for a viewer on the same network.
 send_wake() {
   [[ -n $wake ]] || return 1
-  if command -v tailremote >/dev/null 2>&1; then
+  if command -v farview >/dev/null 2>&1; then
     if [[ -n $broadcast ]]; then
-      tailremote wake "$wake" --broadcast "$broadcast" >&2 && return 0
+      farview wake "$wake" --broadcast "$broadcast" >&2 && return 0
     else
-      tailremote wake "$wake" >&2 && return 0
+      farview wake "$wake" >&2 && return 0
     fi
   fi
   is_mac "$wake" && magic_packet "$wake" "$broadcast"

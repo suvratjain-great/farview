@@ -13,7 +13,7 @@ test('the web app names no upstream server', () => {
   assert.ok(files.length > 20);
   for (const name of files) {
     const text = fs.readFileSync(new URL(name, WEB), 'utf8');
-    assert.doesNotMatch(text, /tailremote\.com|apple-itunes-app/i, name);
+    assert.doesNotMatch(text, /farview\.com|apple-itunes-app/i, name);
   }
 });
 

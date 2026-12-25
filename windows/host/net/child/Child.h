@@ -1,5 +1,5 @@
 #pragma once
-// The network process (TailRemoteNet.exe): it parses every byte that comes from
+// The network process (FarviewNet.exe): it parses every byte that comes from
 // the network and nothing else. It holds no settings, keys or tokens and reaches
 // the host only over the pipe handles it was started with.
 #include "../PipeIo.h"

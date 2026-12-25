@@ -1,90 +1,48 @@
 #!/usr/bin/env node
+// Writes the latest.json that `farview update` reads, for Linux packages you built
+// yourself and put on your own HTTPS server next to it. Farview has no update server.
+//
+//   node scripts/generate-latest-json.mjs --version 2.5.1 --dir dist \
+//     --base-url https://files.example.com/farview
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 
-function parseArgs(argv) {
-  const args = {};
-  for (let i = 2; i < argv.length; i++) {
-    const key = argv[i];
-    if (!key.startsWith('--')) continue;
-    const name = key.slice(2);
-    const next = argv[i + 1];
-    if (next !== undefined && !next.startsWith('--')) {
-      args[name] = next;
-      i++;
-    } else {
-      args[name] = true;
-    }
-  }
-  return args;
+const { values } = parseArgs({
+  options: {
+    version: { type: 'string' },
+    dir: { type: 'string' },
+    'base-url': { type: 'string' },
+    notes: { type: 'string' },
+    output: { type: 'string' },
+  },
+});
+const version = (values.version || '').replace(/^v/, '');
+const dir = values.dir;
+const base = (values['base-url'] || '').replace(/\/+$/, '');
+if (!/^\d+\.\d+\.\d+$/.test(version) || !dir || !base.startsWith('https://')) {
+  console.error('Usage: generate-latest-json.mjs --version X.Y.Z --dir DIR --base-url https://... [--notes TEXT] [--output FILE]');
+  process.exit(2);
 }
 
-function sha256File(filePath) {
-  const hash = createHash('sha256');
-  hash.update(readFileSync(filePath));
-  return hash.digest('hex');
+const packages = {
+  'linux-deb-amd64': `farview_${version}_amd64.deb`,
+  'linux-deb-arm64': `farview_${version}_arm64.deb`,
+  'linux-arch-x86_64': `farview-${version}-1-x86_64.pkg.tar.zst`,
+};
+const present = new Set(readdirSync(dir));
+const platforms = {};
+for (const [platform, file] of Object.entries(packages)) {
+  if (!present.has(file)) continue;
+  const sha256 = createHash('sha256').update(readFileSync(join(dir, file))).digest('hex');
+  platforms[platform] = { version, url: `${base}/${file}`, sha256 };
 }
-
-const args = parseArgs(process.argv);
-const version = String(args.version || '').replace(/^v/, '');
-const tag = args.tag || `v${version}`;
-const repo = args.repo || process.env.GITHUB_REPOSITORY || 'tailremote/tailremote';
-const artifactsDir = args['artifacts-dir'] || 'release-artifacts';
-const r2Base = (args['r2-base'] || 'https://dl.tailremote.com/releases').replace(/\/+$/, '');
-const outputPath = args.output || 'latest.json';
-const notes = (typeof args.notes === 'string' && args.notes.trim()) ||
-  (typeof args['notes-file'] === 'string' && existsSync(args['notes-file'])
-    ? readFileSync(args['notes-file'], 'utf8').trim() : '') ||
-  `TailRemote ${version}`;
-
-if (!version) {
-  console.error('Usage: generate-latest-json.mjs --version <x.y.z> --artifacts-dir <dir> [--repo <owner/repo>] [--output <path>]');
+if (!Object.keys(platforms).length) {
+  console.error(`No Farview ${version} package found in ${dir}`);
   process.exit(1);
 }
 
-const files = existsSync(artifactsDir) ? readdirSync(artifactsDir) : [];
-
-const matchers = [
-  ['macos-arm64', (f) => f === `TailRemote-${version}-arm64.zip`],
-  ['macos-x86_64', (f) => f === `TailRemote-${version}-x86_64.zip`],
-  ['windows-x64-setup', (f) => f === `TailRemote-${version}-windows-x64-setup.exe`],
-  ['windows-x64', (f) => f === `TailRemote-${version}-windows-x64.zip`],
-  ['linux-arch-x86_64', (f) => /^tailremote-.*\.pkg\.tar\.zst$/.test(f)],
-];
-
-const required = [`TailRemote-${version}-arm64.zip`, `TailRemote-${version}-arm64.dmg`,
-  `TailRemote-${version}-windows-x64.zip`, `TailRemote-${version}-windows-x64-setup.exe`];
-const missing = required.filter(name => !files.includes(name));
-if (missing.length) throw new Error('Missing release artifacts: ' + missing.join(', '));
-const platforms = {};
-for (const [platformKey, match] of matchers) {
-  const filename = files.find(match);
-  if (!filename) continue;
-  const fullPath = join(artifactsDir, filename);
-  platforms[platformKey] = {
-    version,
-    urls: [
-      `https://github.com/${repo}/releases/download/${tag}/${filename}`,
-      `${r2Base}/${tag}/${filename}`,
-    ],
-    sha256: sha256File(fullPath),
-  };
-}
-
-let notesI18n = undefined;
-if (args['notes-i18n-file'] && existsSync(args['notes-i18n-file'])) {
-  notesI18n = JSON.parse(readFileSync(args['notes-i18n-file'], 'utf8'));
-}
-
-const manifest = {
-  version,
-  pubDate: new Date().toISOString().slice(0, 10),
-  notes,
-  ...(notesI18n ? { notesI18n } : {}),
-  platforms,
-};
-
-mkdirSync(dirname(outputPath), { recursive: true });
-writeFileSync(outputPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
-console.log(`Generated ${outputPath} for v${version} with platforms: ${Object.keys(platforms).join(', ') || '(none)'}`);
+const output = values.output || join(dir, 'latest.json');
+writeFileSync(output, JSON.stringify({ version, notes: values.notes || `Farview ${version}`, platforms }, null, 2) + '\n');
+console.log(`Wrote ${output}: ${Object.keys(platforms).join(', ')}`);

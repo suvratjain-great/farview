@@ -24,7 +24,7 @@ param(
     [switch]$SharedProfile,
     [switch]$Windowed,
     [switch]$NoDesktopIcon,
-    [string]$ConfigDir = (Join-Path $env:LOCALAPPDATA 'Farview'),
+    [string]$ConfigDir = (Join-Path $env:LOCALAPPDATA 'Farview\Viewer'),
     [string]$StartMenuDir = [Environment]::GetFolderPath('Programs'),
     [string]$DesktopDir = [Environment]::GetFolderPath('Desktop')
 )
@@ -115,7 +115,7 @@ $settings = [ordered]@{
 $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $ConfigDir "$slug.json") -Encoding UTF8
 
 $icon = "$Browser,0"
-$hostExe = Join-Path $env:ProgramFiles 'TailRemote\TailRemote.exe'
+$hostExe = Join-Path $env:ProgramFiles 'Farview\Farview.exe'
 if (Test-Path -LiteralPath $hostExe) { $icon = "$hostExe,0" }
 
 $shell = New-Object -ComObject WScript.Shell

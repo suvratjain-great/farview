@@ -19,12 +19,12 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
-constexpr wchar_t kLegacyRuleName[] = L"TailRemote";
-constexpr wchar_t kUdpRuleName[] = L"TailRemote (UDP)";
-constexpr wchar_t kTcpRuleName[] = L"TailRemote (TCP)";
+constexpr wchar_t kLegacyRuleName[] = L"Farview";
+constexpr wchar_t kUdpRuleName[] = L"Farview (UDP)";
+constexpr wchar_t kTcpRuleName[] = L"Farview (TCP)";
 // Present only while Direct (LAN/VPN) mode is on.
-constexpr wchar_t kLanUdpRuleName[] = L"TailRemote (LAN UDP)";
-constexpr wchar_t kLanTcpRuleName[] = L"TailRemote (LAN TCP)";
+constexpr wchar_t kLanUdpRuleName[] = L"Farview (LAN UDP)";
+constexpr wchar_t kLanTcpRuleName[] = L"Farview (LAN TCP)";
 constexpr long kAllProfiles =
     NET_FW_PROFILE2_DOMAIN | NET_FW_PROFILE2_PRIVATE | NET_FW_PROFILE2_PUBLIC;
 
@@ -272,7 +272,7 @@ bool ensureFirewallRules(const std::wstring& programPath, std::optional<uint16_t
     // beside the one given. The host itself takes no inbound connections.
     const std::wstring host = programPath.empty() ? currentExePath() : programPath;
     if (host.empty()) return false;
-    const std::wstring target = fs::normalize(fs::join(fs::parentPath(host), L"TailRemoteNet.exe"));
+    const std::wstring target = fs::normalize(fs::join(fs::parentPath(host), L"FarviewNet.exe"));
 
     uint16_t tcpPort = 0;
     if (directTcpPort.has_value()) {

@@ -1,6 +1,6 @@
 // End-to-end check of the two-process media path with a real browser as the peer.
 // The host side here uses only what the product host uses: a server whose
-// listener lives in TailRemoteNet.exe, and the tailrtc API carried to it over
+// listener lives in FarviewNet.exe, and the tailrtc API carried to it over
 // the pipes. The page it serves makes the offer, decodes the video, counts
 // audio and data channel traffic and reports back.
 //

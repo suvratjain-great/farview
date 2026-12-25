@@ -9,8 +9,8 @@
 // creates it, or left waiting to be signalled.
 namespace tv::hostargs {
 
-inline constexpr std::wstring_view kStopEventPrefix = L"Global\\TailRemote.ServiceStop.";
-inline constexpr std::wstring_view kSasEventPrefix = L"Global\\TailRemote.SendSAS.";
+inline constexpr std::wstring_view kStopEventPrefix = L"Global\\Farview.ServiceStop.";
+inline constexpr std::wstring_view kSasEventPrefix = L"Global\\Farview.SendSAS.";
 inline constexpr size_t kEventNonceHexLen = 64;
 
 struct ChildArgs {

@@ -102,12 +102,12 @@ static void test_unsupported_manifest_and_commands(void) {
         "  \"notes\": \"Release notes preserved\","
         "  \"releaseUrl\": \"https://updates.example.test/releases/v2.5.0\","
         "  \"platforms\": {"
-        "    \"linux-arch-x86_64\": {\"version\": \"2.5.0\", \"urls\": [\"https://updates.example.test/releases/v2.5.0/tailremote-2.5.0-1-x86_64.pkg.tar.zst\"], \"sha256\": \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"},"
-        "    \"linux-rpm-x86_64\": {\"version\": \"2.5.9\", \"urls\": [\"https://updates.example.test/releases/v2.5.9/tailremote.rpm\"], \"sha256\": \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}"
+        "    \"linux-arch-x86_64\": {\"version\": \"2.5.0\", \"urls\": [\"https://updates.example.test/releases/v2.5.0/farview-2.5.0-1-x86_64.pkg.tar.zst\"], \"sha256\": \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"},"
+        "    \"linux-rpm-x86_64\": {\"version\": \"2.5.9\", \"urls\": [\"https://updates.example.test/releases/v2.5.9/farview.rpm\"], \"sha256\": \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}"
         "  }"
         "}";
     const char *trusted_arch_url =
-        "https://updates.example.test/releases/v2.5.0/tailremote-2.5.0-1-x86_64.pkg.tar.zst";
+        "https://updates.example.test/releases/v2.5.0/farview-2.5.0-1-x86_64.pkg.tar.zst";
     const char *good_sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     for (size_t i = 0; i < sizeof(k_unsupported) / sizeof(k_unsupported[0]); ++i) {
@@ -148,7 +148,7 @@ static void test_unsupported_terminal_launch_refused(void) {
     PCHECK(setenv("PATH", tmpdir, 1) == 0);
 
     const char *trusted_url =
-        "https://updates.example.test/releases/v2.5.0/tailremote-2.5.0-1-x86_64.pkg.tar.zst";
+        "https://updates.example.test/releases/v2.5.0/farview-2.5.0-1-x86_64.pkg.tar.zst";
     PCHECK(!tr_update_launch_terminal_for_platform("2.5.0", trusted_url, NULL, NULL));
     PCHECK(!tr_update_launch_terminal_for_platform("2.5.0", trusted_url, NULL, ""));
     PCHECK(!tr_update_launch_terminal_for_platform("2.5.0", trusted_url, NULL, "linux-rpm-x86_64"));
@@ -216,7 +216,7 @@ static void test_terminal_launch_fallthrough(void) {
 }
 
 int test_update_platform_contracts(void) {
-    PCHECK(setenv("TAILREMOTE_UPDATE_URL", "https://updates.example.test/releases/latest.json", 1) == 0);
+    PCHECK(setenv("FARVIEW_UPDATE_URL", "https://updates.example.test/releases/latest.json", 1) == 0);
     test_platform_key_roots();
     test_unsupported_manifest_and_commands();
     test_unsupported_terminal_launch_refused();

@@ -450,7 +450,7 @@ bool serve(HostNetwork& network, bool test, std::atomic_bool& quitting, void* fi
     else if (!server.bind_to_port("127.0.0.1", state.port)) state.port = -1;
     if (state.port <= 0) {
         const std::string why = server.bind_error();
-        if (errOut) *errOut = why.empty() ? "TailRemote port is already in use" : why;
+        if (errOut) *errOut = why.empty() ? "Farview port is already in use" : why;
         return false;
     }
     state.localHost = "127.0.0.1:" + std::to_string(state.port);

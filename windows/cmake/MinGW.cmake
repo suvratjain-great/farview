@@ -2,12 +2,12 @@
 # this file twice: before the targets (directory-wide flags) and after them
 # (tv_mingw_finish: per-target fixups).
 
-set(TAILREMOTE_SETUP_PAYLOAD "" CACHE FILEPATH "TRL2 payload to link into TailRemote.Setup (llvm-mingw only)")
+set(FARVIEW_SETUP_PAYLOAD "" CACHE FILEPATH "TRL2 payload to link into Farview.Setup (llvm-mingw only)")
 
 # What the MSVC build gets from the Windows SDK defaults: newest API declarations and
 # Microsoft printf semantics (%s is wide in the wide functions).
 add_compile_definitions(_WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A00000C __USE_MINGW_ANSI_STDIO=0)
-set(_tv_is_setup_target "$<STREQUAL:$<TARGET_PROPERTY:NAME>,TailRemote.Setup>")
+set(_tv_is_setup_target "$<STREQUAL:$<TARGET_PROPERTY:NAME>,Farview.Setup>")
 add_compile_options(
   # __try/__except (host/media/SehGuard.c) and __declspec(uuid)/__uuidof.
   -fms-extensions
@@ -152,12 +152,12 @@ function(tv_mingw_finish)
     _tv_mingw_manifest(${_t} "${_sources}")
   endforeach()
 
-  if(TAILREMOTE_SETUP_PAYLOAD)
+  if(FARVIEW_SETUP_PAYLOAD)
     # release.ps1 adds this with UpdateResourceW: RT_RCDATA 201, neutral language.
     set(_rc "${CMAKE_CURRENT_BINARY_DIR}/setup_payload.rc")
-    file(TO_CMAKE_PATH "${TAILREMOTE_SETUP_PAYLOAD}" _payload)
+    file(TO_CMAKE_PATH "${FARVIEW_SETUP_PAYLOAD}" _payload)
     file(CONFIGURE OUTPUT "${_rc}" CONTENT "LANGUAGE 0, 0\n201 RCDATA \"${_payload}\"\n" @ONLY)
     set_source_files_properties("${_rc}" PROPERTIES OBJECT_DEPENDS "${_payload}")
-    target_sources(TailRemote.Setup PRIVATE "${_rc}")
+    target_sources(Farview.Setup PRIVATE "${_rc}")
   endif()
 endfunction()

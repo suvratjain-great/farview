@@ -98,8 +98,8 @@ int main(void) {
     tr_transfer_destroy(t);
     unlink(path);
     char cleanup[1200];
-    snprintf(cleanup, sizeof(cleanup), "%s/.cache/tailremote/drops", dir); rmdir(cleanup);
-    snprintf(cleanup, sizeof(cleanup), "%s/.cache/tailremote", dir); rmdir(cleanup);
+    snprintf(cleanup, sizeof(cleanup), "%s/.cache/farview/drops", dir); rmdir(cleanup);
+    snprintf(cleanup, sizeof(cleanup), "%s/.cache/farview", dir); rmdir(cleanup);
     snprintf(cleanup, sizeof(cleanup), "%s/.cache", dir); rmdir(cleanup); rmdir(dir);
     puts("test_transfer_export: OK");
     return 0;

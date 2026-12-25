@@ -142,7 +142,7 @@ bool tr_direct_settings_retire_weak_token(tr_direct_settings_t *ds) {
 
 bool tr_direct_cookie_derive(const uint8_t key[TR_DIRECT_COOKIE_KEY_BYTES], const char *token,
                              char out[TR_DIRECT_COOKIE_LEN + 1]) {
-    static const char label[] = "tailremote-direct-cookie-v1:";
+    static const char label[] = "farview-direct-cookie-v1:";
     uint8_t msg[sizeof(label) + TR_DIRECT_TOKEN_MAX + 1];
     size_t tlen = token ? strlen(token) : 0;
     if (!key || !out || tlen == 0 || tlen > TR_DIRECT_TOKEN_MAX) {

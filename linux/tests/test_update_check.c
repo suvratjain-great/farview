@@ -99,17 +99,17 @@ static void test_manifest_parsing(void) {
         "  \"platforms\": {"
         "    \"linux-arch-x86_64\": {"
         "      \"version\": \"2.2.0\","
-        "      \"urls\": [\"https://updates.example.test/releases/v2.2.0/tailremote-2.2.0-1-x86_64.pkg.tar.zst\"],"
+        "      \"urls\": [\"https://updates.example.test/releases/v2.2.0/farview-2.2.0-1-x86_64.pkg.tar.zst\"],"
         "      \"sha256\": \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789ABCDEF\""
         "    },"
         "    \"linux-deb-amd64\": {"
         "      \"version\": \"2.2.0\","
-        "      \"urls\": [\"https://updates.example.test/releases/v2.2.0/tailremote_2.2.0_amd64.deb\"],"
+        "      \"urls\": [\"https://updates.example.test/releases/v2.2.0/farview_2.2.0_amd64.deb\"],"
         "      \"sha256\": \"fedcba9876543210\""
         "    },"
         "    \"linux-deb-arm64\": {"
         "      \"version\": \"2.2.1\","
-        "      \"urls\": [\"https://updates.example.test/releases/v2.2.1/tailremote_2.2.1_arm64.deb\"],"
+        "      \"urls\": [\"https://updates.example.test/releases/v2.2.1/farview_2.2.1_arm64.deb\"],"
         "      \"sha256\": \"1122334455667788\""
         "    }"
         "  }"
@@ -124,19 +124,19 @@ static void test_manifest_parsing(void) {
     CHECK(strcmp(info.latest, "2.2.0") == 0);
     CHECK(strcmp(info.notes, "Linux update notifications and bug fixes.") == 0);
     CHECK(strcmp(info.release_url, "") == 0);
-    CHECK(strcmp(info.pkg_url, "https://updates.example.test/releases/v2.2.0/tailremote-2.2.0-1-x86_64.pkg.tar.zst") == 0);
+    CHECK(strcmp(info.pkg_url, "https://updates.example.test/releases/v2.2.0/farview-2.2.0-1-x86_64.pkg.tar.zst") == 0);
     CHECK(strcmp(info.sha256, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") == 0);
 
     CHECK(tr_update_parse_manifest_for_platform(full_json, strlen(full_json), "2.1.0", "linux-deb-amd64", &info));
     CHECK(info.available == true);
     CHECK(strcmp(info.latest, "2.2.0") == 0);
-    CHECK(strcmp(info.pkg_url, "https://updates.example.test/releases/v2.2.0/tailremote_2.2.0_amd64.deb") == 0);
+    CHECK(strcmp(info.pkg_url, "https://updates.example.test/releases/v2.2.0/farview_2.2.0_amd64.deb") == 0);
     CHECK(info.sha256[0] == '\0');
 
     CHECK(tr_update_parse_manifest_for_platform(full_json, strlen(full_json), "2.2.0", "linux-deb-arm64", &info));
     CHECK(info.available == true);
     CHECK(strcmp(info.latest, "2.2.1") == 0);
-    CHECK(strcmp(info.pkg_url, "https://updates.example.test/releases/v2.2.1/tailremote_2.2.1_arm64.deb") == 0);
+    CHECK(strcmp(info.pkg_url, "https://updates.example.test/releases/v2.2.1/farview_2.2.1_arm64.deb") == 0);
 
     /* Up-to-date and downgrade cases */
     CHECK(tr_update_parse_manifest_for_platform(full_json, strlen(full_json), "2.2.0", "linux-arch-x86_64", &info));
@@ -184,20 +184,20 @@ static void test_command_formatting(void) {
     /* Arch: downloads into private mktemp -d, verifies sha256sum when provided, installs local file with pacman -U */
     CHECK(tr_update_format_command_for_platform(
         "2.2.0",
-        "https://updates.example.test/releases/v2.2.0/tailremote-2.2.0-1-x86_64.pkg.tar.zst?download=1",
+        "https://updates.example.test/releases/v2.2.0/farview-2.2.0-1-x86_64.pkg.tar.zst?download=1",
         good_sha,
         "linux-arch-x86_64",
         cmd, sizeof(cmd)));
     CHECK(strstr(cmd, "d=$(mktemp -d)") != NULL);
     CHECK(strstr(cmd, "trap 'rm -rf \"$d\"' EXIT") != NULL);
-    CHECK(strstr(cmd, "/tmp/tailremote") == NULL);
-    CHECK(strstr(cmd, "f=\"$d/tailremote-2.2.0-1-x86_64.pkg.tar.zst\"; curl -fsSL --proto '=https' --proto-redir '=https' -o \"$f\" 'https://updates.example.test/releases/v2.2.0/tailremote-2.2.0-1-x86_64.pkg.tar.zst?download=1'") != NULL);
+    CHECK(strstr(cmd, "/tmp/farview") == NULL);
+    CHECK(strstr(cmd, "f=\"$d/farview-2.2.0-1-x86_64.pkg.tar.zst\"; curl -fsSL --proto '=https' --proto-redir '=https' -o \"$f\" 'https://updates.example.test/releases/v2.2.0/farview-2.2.0-1-x86_64.pkg.tar.zst?download=1'") != NULL);
     CHECK(strstr(cmd, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") != NULL);
     CHECK(strstr(cmd, "sha256sum -c -") != NULL);
     CHECK(strstr(cmd, "sudo pacman -U \"$f\"") != NULL);
     CHECK(strstr(cmd, "systemctl --user daemon-reload") != NULL);
-    CHECK(strstr(cmd, "systemctl --user reenable tailremote-host.service") != NULL);
-    CHECK(strstr(cmd, "systemctl --user restart tailremote-host.service") != NULL);
+    CHECK(strstr(cmd, "systemctl --user reenable farview-host.service") != NULL);
+    CHECK(strstr(cmd, "systemctl --user restart farview-host.service") != NULL);
 
     /* No checksum, or a malformed one, means nothing is installed */
     CHECK(!tr_update_format_command_for_platform(
@@ -218,8 +218,8 @@ static void test_command_formatting(void) {
         "https://updates.example.test/releases/../other/a.deb",
         "https://updates.example.test/releases/%2e%2e/a.deb",
         "http://updates.example.test/releases/a.deb",
-        "https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/a.deb",
-        "https://dl.tailremote.com/releases/v2.2.0/a.deb",
+        "https://downloads.example.com/releases/v2.2.0/a.deb",
+        "https://mirror.example.test/releases/v2.2.0/a.deb",
     };
     for (size_t i = 0; i < sizeof(k_bad_urls) / sizeof(k_bad_urls[0]); ++i) {
         CHECK(!tr_update_format_command_for_platform(
@@ -228,41 +228,41 @@ static void test_command_formatting(void) {
     }
 
     /* With no feed configured, or a plain-HTTP one that is not local, nothing is trusted */
-    CHECK(unsetenv("TAILREMOTE_UPDATE_URL") == 0);
+    CHECK(unsetenv("FARVIEW_UPDATE_URL") == 0);
     CHECK(!tr_update_feed_configured());
     CHECK(!tr_update_format_command_for_platform(
         "2.2.0", "https://updates.example.test/releases/v2.2.0/a.deb", good_sha, "linux-deb-amd64", cmd, sizeof(cmd)));
     tr_update_info_t none;
     CHECK(!tr_update_fetch("2.1.0", NULL, &none));
-    CHECK(setenv("TAILREMOTE_UPDATE_URL", "http://updates.example.test/latest.json", 1) == 0);
+    CHECK(setenv("FARVIEW_UPDATE_URL", "http://updates.example.test/latest.json", 1) == 0);
     CHECK(!tr_update_feed_configured());
-    CHECK(setenv("TAILREMOTE_UPDATE_URL", "http://localhost.evil.com/latest.json", 1) == 0);
+    CHECK(setenv("FARVIEW_UPDATE_URL", "http://localhost.evil.com/latest.json", 1) == 0);
     CHECK(!tr_update_feed_configured());
-    CHECK(setenv("TAILREMOTE_UPDATE_URL", "https://updates.example.test/releases/latest.json", 1) == 0);
+    CHECK(setenv("FARVIEW_UPDATE_URL", "https://updates.example.test/releases/latest.json", 1) == 0);
 
     /* Debian/Ubuntu amd64: private mktemp -d + trusted URL + sha256sum + apt-get install */
     CHECK(tr_update_format_command_for_platform(
         "2.4.0",
-        "https://updates.example.test/releases/v2.4.0/tailremote_2.4.0_amd64.deb",
+        "https://updates.example.test/releases/v2.4.0/farview_2.4.0_amd64.deb",
         good_sha,
         "linux-deb-amd64",
         cmd, sizeof(cmd)));
     CHECK(strstr(cmd, "d=$(mktemp -d)") != NULL);
     CHECK(strstr(cmd, "trap 'rm -rf \"$d\"' EXIT") != NULL);
-    CHECK(strstr(cmd, "/tmp/tailremote") == NULL);
-    CHECK(strstr(cmd, "f=\"$d/tailremote-2.4.0-amd64.deb\"") != NULL);
-    CHECK(strstr(cmd, "'https://updates.example.test/releases/v2.4.0/tailremote_2.4.0_amd64.deb'") != NULL);
+    CHECK(strstr(cmd, "/tmp/farview") == NULL);
+    CHECK(strstr(cmd, "f=\"$d/farview-2.4.0-amd64.deb\"") != NULL);
+    CHECK(strstr(cmd, "'https://updates.example.test/releases/v2.4.0/farview_2.4.0_amd64.deb'") != NULL);
     CHECK(strstr(cmd, "sha256sum -c -") != NULL);
     CHECK(strstr(cmd, "sudo apt-get install -y \"$f\"") != NULL);
     CHECK(strstr(cmd, "systemctl --user daemon-reload") != NULL);
-    CHECK(strstr(cmd, "systemctl --user reenable tailremote-host.service") != NULL);
-    CHECK(strstr(cmd, "systemctl --user restart tailremote-host.service") != NULL);
+    CHECK(strstr(cmd, "systemctl --user reenable farview-host.service") != NULL);
+    CHECK(strstr(cmd, "systemctl --user restart farview-host.service") != NULL);
 
     /* Debian/Ubuntu arm64 */
     CHECK(tr_update_format_command_for_platform(
-        "2.4.0", "https://updates.example.test/releases/v2.4.0/tailremote_2.4.0_arm64.deb", good_sha, "linux-deb-arm64",
+        "2.4.0", "https://updates.example.test/releases/v2.4.0/farview_2.4.0_arm64.deb", good_sha, "linux-deb-arm64",
         cmd, sizeof(cmd)));
-    CHECK(strstr(cmd, "f=\"$d/tailremote-2.4.0-arm64.deb\"") != NULL);
+    CHECK(strstr(cmd, "f=\"$d/farview-2.4.0-arm64.deb\"") != NULL);
     CHECK(strstr(cmd, "--proto-redir '=https'") != NULL);
     CHECK(strstr(cmd, "sudo apt-get install -y \"$f\"") != NULL);
 
@@ -273,7 +273,7 @@ static void test_command_formatting(void) {
               strcmp(plat, "linux-deb-amd64") == 0 ||
               strcmp(plat, "linux-deb-arm64") == 0);
         CHECK(tr_update_format_command("2.4.0", "https://updates.example.test/releases/v2.4.0/p.deb", good_sha, cmd, sizeof(cmd)));
-        CHECK(strstr(cmd, "systemctl --user restart tailremote-host.service") != NULL);
+        CHECK(strstr(cmd, "systemctl --user restart farview-host.service") != NULL);
     } else {
         CHECK(!tr_update_format_command("2.4.0", "https://updates.example.test/releases/v2.4.0/p.deb", good_sha, cmd, sizeof(cmd)));
     }
@@ -316,7 +316,7 @@ static void test_fetch_cancellation(void) {
 
     char url[128];
     snprintf(url, sizeof(url), "http://127.0.0.1:%u/latest.json", (unsigned)ntohs(addr.sin_port));
-    CHECK(setenv("TAILREMOTE_UPDATE_URL", url, 1) == 0);
+    CHECK(setenv("FARVIEW_UPDATE_URL", url, 1) == 0);
 
     atomic_bool stop = false;
     cancel_ctx_t ctx = { .stop_flag = &stop, .result = true };
@@ -330,7 +330,7 @@ static void test_fetch_cancellation(void) {
     CHECK(pthread_join(th, NULL) == 0);
     int64_t elapsed = now_ms() - t0;
 
-    unsetenv("TAILREMOTE_UPDATE_URL");
+    unsetenv("FARVIEW_UPDATE_URL");
     close(srv);
 
     CHECK(ctx.result == false);
@@ -361,9 +361,9 @@ static void *manifest_server_thread(void *arg) {
     char kBody[1024];
     int blen = snprintf(kBody, sizeof(kBody),
         "{\"version\":\"9.9.9\",\"notes\":\"Web update test\",\"platforms\":{"
-        "\"linux-arch-x86_64\":{\"version\":\"9.9.9\",\"urls\":[\"https://127.0.0.1:%u/v9.9.9/tailremote-9.9.9-1-x86_64.pkg.tar.zst\"],\"sha256\":\"%s\"},"
-        "\"linux-deb-amd64\":{\"version\":\"9.9.9\",\"urls\":[\"https://127.0.0.1:%u/v9.9.9/tailremote_9.9.9_amd64.deb\"],\"sha256\":\"%s\"},"
-        "\"linux-deb-arm64\":{\"version\":\"9.9.9\",\"urls\":[\"https://127.0.0.1:%u/v9.9.9/tailremote_9.9.9_arm64.deb\"],\"sha256\":\"%s\"}}}",
+        "\"linux-arch-x86_64\":{\"version\":\"9.9.9\",\"urls\":[\"https://127.0.0.1:%u/v9.9.9/farview-9.9.9-1-x86_64.pkg.tar.zst\"],\"sha256\":\"%s\"},"
+        "\"linux-deb-amd64\":{\"version\":\"9.9.9\",\"urls\":[\"https://127.0.0.1:%u/v9.9.9/farview_9.9.9_amd64.deb\"],\"sha256\":\"%s\"},"
+        "\"linux-deb-arm64\":{\"version\":\"9.9.9\",\"urls\":[\"https://127.0.0.1:%u/v9.9.9/farview_9.9.9_arm64.deb\"],\"sha256\":\"%s\"}}}",
         (unsigned)ctx->port, TEST_SHA, (unsigned)ctx->port, TEST_SHA, (unsigned)ctx->port, TEST_SHA);
     CHECK(blen > 0 && (size_t)blen < sizeof(kBody));
     while (!atomic_load(&ctx->stop)) {
@@ -419,7 +419,7 @@ static void test_advancing_manifest_refresh(void) {
     CHECK(pthread_create(&thread, NULL, manifest_server_thread, &ctx) == 0);
     char url[128];
     snprintf(url, sizeof(url), "http://127.0.0.1:%u/latest.json", port);
-    CHECK(setenv("TAILREMOTE_UPDATE_URL", url, 1) == 0);
+    CHECK(setenv("FARVIEW_UPDATE_URL", url, 1) == 0);
     tr_update_info_t cached = {0};
     uint64_t checked = 0;
     CHECK(tr_update_refresh_if_stale("2.3.0", NULL, &cached, &checked, 1000, 300000));
@@ -442,7 +442,7 @@ static void test_advancing_manifest_refresh(void) {
     close(ctx.srv_fd);
     CHECK(!tr_update_refresh_if_stale("2.3.0", NULL, &cached, &checked, 424000, 60000));
     CHECK(cached.available && strcmp(cached.latest, "2.4.0") == 0);
-    unsetenv("TAILREMOTE_UPDATE_URL");
+    unsetenv("FARVIEW_UPDATE_URL");
 }
 
 static int http_req(uint16_t port, const char *method, const char *path,
@@ -580,8 +580,8 @@ static void test_http_update_contract(const char *host_bin) {
             dup2(devnull, STDERR_FILENO);
             close(devnull);
         }
-        setenv("TAILREMOTE_UPDATE_URL", upd_url, 1);
-        setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1);
+        setenv("FARVIEW_UPDATE_URL", upd_url, 1);
+        setenv("FARVIEW_SETTINGS_PATH", settings_path, 1);
         setenv("PATH", bin_dir, 1);
         setenv("XDG_RUNTIME_DIR", tmpdir, 1);
         unsetenv("WAYLAND_DISPLAY");
@@ -794,7 +794,7 @@ static void test_notes_i18n(void) {
 extern int test_update_platform_contracts(void);
 
 int main(int argc, char **argv) {
-    CHECK(setenv("TAILREMOTE_UPDATE_URL", "https://updates.example.test/releases/latest.json", 1) == 0);
+    CHECK(setenv("FARVIEW_UPDATE_URL", "https://updates.example.test/releases/latest.json", 1) == 0);
     test_semver_comparisons();
     test_manifest_parsing();
     test_notes_i18n();

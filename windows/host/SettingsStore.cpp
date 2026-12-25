@@ -34,7 +34,7 @@ std::wstring knownFolderPath(REFKNOWNFOLDERID id, HANDLE token = nullptr) {
         return {};
     std::wstring dir(p);
     CoTaskMemFree(p);
-    return fs::join(fs::join(dir, L"TailRemote"), L"settings.json");
+    return fs::join(fs::join(dir, L"Farview"), L"settings.json");
 }
 
 // Resolves the logged-in user's LocalAppData settings path even when running as SYSTEM
@@ -88,7 +88,7 @@ std::wstring sidToString(PSID sid) {
     return out;
 }
 
-constexpr wchar_t kServiceUserKey[] = L"SOFTWARE\\TailRemote\\ServiceUser";
+constexpr wchar_t kServiceUserKey[] = L"SOFTWARE\\Farview\\ServiceUser";
 
 std::vector<BYTE> savedServiceUserSid() {
     DWORD size = SECURITY_MAX_SID_SIZE;
@@ -342,7 +342,7 @@ bool isExpectedOwner(PSID owner) {
            isTrustedSid(owner, interactiveUserSid());
 }
 
-// Any local user can create ProgramData\TailRemote before we do. An elevated process takes over
+// Any local user can create ProgramData\Farview before we do. An elevated process takes over
 // what it finds there, so a file some other user left, or a hard link to a file elsewhere, is
 // renamed out of the way first instead of being adopted. False if that could not be settled.
 bool setAsidePlantedFile(const std::wstring& path) {

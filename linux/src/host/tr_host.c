@@ -200,7 +200,7 @@ static uint64_t run_update_check(tr_host_t *host, uint64_t now) {
     uint64_t checked = host->update_checked_ms;
     host->update_checked_ms = now;
     pthread_mutex_unlock(&host->mu);
-    if (!tr_update_refresh_if_stale(TAILREMOTE_VERSION, &host->update_stop, &info, &checked, now, 0))
+    if (!tr_update_refresh_if_stale(FARVIEW_VERSION, &host->update_stop, &info, &checked, now, 0))
         return now + 30ULL * 60ULL * 1000ULL;
 
     char notify_ver[64] = {0};
@@ -219,9 +219,9 @@ static uint64_t run_update_check(tr_host_t *host, uint64_t now) {
     if (notify_ver[0]) {
         char body[192];
         snprintf(body, sizeof(body),
-                 "TailRemote v%s is available. Click Update in the TailRemote panel to upgrade.",
+                 "Farview v%s is available. Click Update in the Farview panel to upgrade.",
                  notify_ver);
-        (void)tr_omarchy_notify("TailRemote update available", body);
+        (void)tr_omarchy_notify("Farview update available", body);
     }
     return now + 6ULL * 3600ULL * 1000ULL;
 }
@@ -230,7 +230,7 @@ static void *reaper_thread_main(void *arg) {
     tr_host_t *host = (tr_host_t *)arg;
     uint64_t start_ms = tr_host_now_ms();
     uint64_t last_ts_check_ms = start_ms;
-    const char *upd_env = getenv("TAILREMOTE_UPDATE_URL");
+    const char *upd_env = getenv("FARVIEW_UPDATE_URL");
     uint64_t next_update_check_ms = start_ms + ((upd_env && upd_env[0]) ? 1000ULL : 5000ULL);
     bool ts_needs_recovery = false;
 
@@ -335,7 +335,7 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
         tr_settings_load_direct(&ds);
         if (tr_direct_settings_retire_weak_token(&ds)) {
             fprintf(stderr, "Direct Network: the old short passcode was removed and Direct Network "
-                            "turned off. Enable it again with `tailremote direct on`.\n");
+                            "turned off. Enable it again with `farview direct on`.\n");
             if (tr_host_generate_direct_token(ds.token, sizeof(ds.token)) != 0 ||
                 !tr_settings_save_direct(&ds)) {
                 memset(ds.token, 0, sizeof(ds.token));
@@ -484,7 +484,7 @@ int tr_host_start(tr_host_t *host) {
     } else {
         snprintf(note, sizeof(note), "Listening at %s", host->url);
     }
-    tr_omarchy_notify("TailRemote ready", note);
+    tr_omarchy_notify("Farview ready", note);
     return 0;
 }
 

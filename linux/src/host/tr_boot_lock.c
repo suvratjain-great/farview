@@ -7,9 +7,9 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#define TR_BOOT_CONF  "/etc/tailremote/boot-login.conf"
-#define TR_BOOT_DONE  "/run/tailremote/boot-login.done"
-#define TR_BOOT_STAMP "tailremote-boot-lock.ok"
+#define TR_BOOT_CONF  "/etc/farview/boot-login.conf"
+#define TR_BOOT_DONE  "/run/farview/boot-login.done"
+#define TR_BOOT_STAMP "farview-boot-lock.ok"
 
 static bool file_exists(const char *path) {
     struct stat st;

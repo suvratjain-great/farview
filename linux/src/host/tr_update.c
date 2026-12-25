@@ -214,7 +214,7 @@ static bool normalize_sha256_hex(const char *raw, char out[65]) {
 }
 
 static const char *configured_feed_url(void) {
-    const char *url = getenv("TAILREMOTE_UPDATE_URL");
+    const char *url = getenv("FARVIEW_UPDATE_URL");
     if (!url || !url[0]) url = TR_UPDATE_DEFAULT_URL;
     if (!tr_update_is_safe_url(url)) return NULL;
     if (strncmp(url, "https://", 8) == 0) return url;
@@ -475,22 +475,22 @@ bool tr_update_format_command_for_platform(const char *latest_version, const cha
         const char *deb_arch = strcmp(plat, "linux-deb-arm64") == 0 ? "arm64" : "amd64";
         n = snprintf(out, cap,
                      "d=$(mktemp -d) && (trap 'rm -rf \"$d\"' EXIT; "
-                     "f=\"$d/tailremote-%s-%s.deb\"; curl -fsSL --proto '=https' --proto-redir '=https' -o \"$f\" '%s' && "
+                     "f=\"$d/farview-%s-%s.deb\"; curl -fsSL --proto '=https' --proto-redir '=https' -o \"$f\" '%s' && "
                      "%ssudo apt-get install -y \"$f\" && "
                      "systemctl --user daemon-reload && "
-                     "(! systemctl --user is-enabled --quiet tailremote-host.service || "
-                     "systemctl --user reenable tailremote-host.service) && "
-                     "systemctl --user restart tailremote-host.service)",
+                     "(! systemctl --user is-enabled --quiet farview-host.service || "
+                     "systemctl --user reenable farview-host.service) && "
+                     "systemctl --user restart farview-host.service)",
                      norm_ver, deb_arch, pkg_url, sha_clause);
     } else {
         n = snprintf(out, cap,
                      "d=$(mktemp -d) && (trap 'rm -rf \"$d\"' EXIT; "
-                     "f=\"$d/tailremote-%s-1-x86_64.pkg.tar.zst\"; curl -fsSL --proto '=https' --proto-redir '=https' -o \"$f\" '%s' && "
+                     "f=\"$d/farview-%s-1-x86_64.pkg.tar.zst\"; curl -fsSL --proto '=https' --proto-redir '=https' -o \"$f\" '%s' && "
                      "%ssudo pacman -U \"$f\" && "
                      "systemctl --user daemon-reload && "
-                     "(! systemctl --user is-enabled --quiet tailremote-host.service || "
-                     "systemctl --user reenable tailremote-host.service) && "
-                     "systemctl --user restart tailremote-host.service)",
+                     "(! systemctl --user is-enabled --quiet farview-host.service || "
+                     "systemctl --user reenable farview-host.service) && "
+                     "systemctl --user restart farview-host.service)",
                      norm_ver, pkg_url, sha_clause);
     }
     return n > 0 && (size_t)n < cap;
@@ -593,7 +593,7 @@ bool tr_update_fetch(const char *current_version, const atomic_bool *stop_flag,
     if (!url) return false;
 
     char ua[96];
-    snprintf(ua, sizeof(ua), "TailRemote-Updater/%s", current_version);
+    snprintf(ua, sizeof(ua), "Farview-Updater/%s", current_version);
 
     const char *argv[] = {
         "curl",

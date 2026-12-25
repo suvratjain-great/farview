@@ -81,22 +81,24 @@ HttpResult localApi(const wchar_t* method, const wchar_t* path, const std::strin
 
 void printHelp() {
     std::fputs(
-        "TailRemote - Remote desktop over Tailscale\n"
+        "Farview - Remote desktop over Tailscale\n"
         "\n"
         "Usage:\n"
-        "  tailremote                         Open the TailRemote desktop window\n"
-        "  tailremote start [--headless]      Launch host in background and wait until ready\n"
-        "  tailremote stop                    Stop the running TailRemote host\n"
-        "  tailremote status                  Show host status, URL, displays, and online peers\n"
-        "  tailremote url                     Print this device's HTTPS remote desktop URL\n"
-        "  tailremote direct on [--port N]    Enable unencrypted LAN / VPN listener\n"
-        "  tailremote direct off              Disable Direct Network listener\n"
-        "  tailremote direct rotate-token     Generate a new Direct Network access code\n"
-        "  tailremote display add [--width W] [--height H] [--hidpi]\n"
-        "                                     Create or resize the virtual display\n"
-        "  tailremote display remove          Remove the virtual display\n"
-        "  tailremote wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC\n"
-        "  tailremote --help                  Show this help message\n",
+        "  farview                         Open the Farview desktop window\n"
+        "  farview start [--headless]      Launch host in background and wait until ready\n"
+        "  farview stop                    Stop the running Farview host\n"
+        "  farview status                  Show host status, URL, displays, and online peers\n"
+        "  farview url                     Print this device's HTTPS remote desktop URL\n"
+        "  farview direct on [--port N]    Enable unencrypted LAN / VPN listener\n"
+        "  farview direct off              Disable Direct Network listener\n"
+        "  farview direct rotate-token     Generate a new Direct Network access code\n"
+        "  farview display add [--width W] [--height H] [--hidpi]\n"
+        "                                  Create or resize the virtual display\n"
+        "  farview display remove          Remove the virtual display\n"
+        "  farview wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC\n"
+        "  farview --help                  Show this help message\n\n"
+        "Farview is a modified version of TailRemote by Lewis Orton (changed December 2026).\n"
+        "Free software under the GNU AGPL-3.0, with no warranty. See NOTICE.md and LICENSE.\n",
         stdout);
     std::fflush(stdout);
 }
@@ -104,7 +106,7 @@ void printHelp() {
 int runUrl() {
     auto status = fetchStatus();
     if (!status) {
-        return fail("TailRemote is not running. Run `tailremote start` first.");
+        return fail("Farview is not running. Run `farview start` first.");
     }
     auto url = status->root().str("url");
     if (url.empty()) {
@@ -145,7 +147,7 @@ void printDirectWarning() {
 
 int runDirect(const std::vector<std::string>& args) {
     if (args.size() < 3) {
-        return fail("Usage: tailremote direct on [--port N] | off | rotate-token");
+        return fail("Usage: farview direct on [--port N] | off | rotate-token");
     }
     const std::string& action = args[2];
     auto payloadDoc = MutJsonDoc::object();
@@ -179,8 +181,8 @@ int runDirect(const std::vector<std::string>& args) {
     if (res.status == 0) {
         if (!isHostNotRunningError(res.winHttpError)) {
             return fail(res.winHttpError == ERROR_WINHTTP_TIMEOUT
-                            ? "Timed out waiting for TailRemote host to update Direct Network settings."
-                            : ("Could not communicate with TailRemote host (WinHTTP error " +
+                            ? "Timed out waiting for Farview host to update Direct Network settings."
+                            : ("Could not communicate with Farview host (WinHTTP error " +
                                std::to_string(res.winHttpError) + ")."));
         }
         DirectConfig cfg = loadDirectConfig();
@@ -202,7 +204,7 @@ int runDirect(const std::vector<std::string>& args) {
         if (!saveDirectConfig(cfg, &saveErr)) {
             return fail(saveErr.empty() ? "Could not save Direct Network settings." : saveErr);
         }
-        std::fprintf(stdout, "Direct:   %s (port %d; starts on next `tailremote start`)\n",
+        std::fprintf(stdout, "Direct:   %s (port %d; starts on next `farview start`)\n",
                      cfg.enabled ? "enabled" : "disabled", cfg.port);
         if (cfg.enabled) printDirectWarning();
         if (cfg.enabled && !cfg.token.empty()) {
@@ -240,13 +242,13 @@ int runDirect(const std::vector<std::string>& args) {
 
 int runDisplay(const std::vector<std::string>& args) {
     if (args.size() < 3) {
-        return fail("Usage: tailremote display <add|remove> [--width W] [--height H] [--hidpi]");
+        return fail("Usage: farview display <add|remove> [--width W] [--height H] [--hidpi]");
     }
     const auto& action = args[2];
     if (action == "remove") {
         auto res = localApi(L"DELETE", L"/api/displays/virtual", {}, 15000);
         if (res.status == 0) {
-            return fail("TailRemote is not running. Run `tailremote start` first.");
+            return fail("Farview is not running. Run `farview start` first.");
         }
         auto parsed = JsonDoc::parse(res.body);
         if (res.status != 200) {
@@ -281,7 +283,7 @@ int runDisplay(const std::vector<std::string>& args) {
     payloadDoc.root().set("width", width).set("height", height).set("hiDPI", hiDPI);
     auto res = localApi(L"POST", L"/api/displays", payloadDoc.dump(), 15000);
     if (res.status == 0) {
-        return fail("TailRemote is not running. Run `tailremote start` first.");
+        return fail("Farview is not running. Run `farview start` first.");
     }
     auto parsed = JsonDoc::parse(res.body);
     if (res.status != 200 || !parsed.isObject()) {
@@ -304,7 +306,7 @@ int runWake(const std::vector<std::string>& args) {
             if (i + 1 >= args.size()) return fail("Missing IPv4 address after --broadcast.");
             broadcastOverride = args[++i];
         } else if (arg == "--help" || arg == "-h") {
-            std::fputs("Usage: tailremote wake <peer|mac> [--broadcast <ip>]\n", stdout);
+            std::fputs("Usage: farview wake <peer|mac> [--broadcast <ip>]\n", stdout);
             std::fflush(stdout);
             return 0;
         } else if (!arg.empty() && arg[0] == '-') {
@@ -316,7 +318,7 @@ int runWake(const std::vector<std::string>& args) {
         }
     }
     if (target.empty()) {
-        return fail("Usage: tailremote wake <peer|mac> [--broadcast <ip>]");
+        return fail("Usage: farview wake <peer|mac> [--broadcast <ip>]");
     }
     if (!broadcastOverride.empty() && !wol::isValidBroadcastIPv4(broadcastOverride)) {
         return fail("Invalid broadcast IPv4 address: " + broadcastOverride);
@@ -336,7 +338,7 @@ int runWake(const std::vector<std::string>& args) {
             return 0;
         }
         return fail("No cached MAC address found for '" + target +
-                    "'. Run `tailremote status` while the peer is online first, or pass a MAC address (XX:XX:XX:XX:XX:XX).");
+                    "'. Run `farview status` while the peer is online first, or pass a MAC address (XX:XX:XX:XX:XX:XX).");
     }
 
     std::vector<TailnetPeer> onlinePeers;

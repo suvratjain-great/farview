@@ -137,21 +137,21 @@ static void test_boot_gate(void) {
     assert(mkdtemp(root) != NULL);
     assert(!tr_boot_lock_pending(root, 1000)); /* boot login not set up */
 
-    put(root, "/etc/tailremote/boot-login.conf", "USER=kim\nUID=1000\nDM=gdm\n");
+    put(root, "/etc/farview/boot-login.conf", "USER=kim\nUID=1000\nDM=gdm\n");
     assert(tr_boot_lock_pending(root, 1000));
     assert(!tr_boot_lock_pending(root, 1001));
 
-    put(root, "/run/user/1000/tailremote-boot-lock.ok", "ok\n");
+    put(root, "/run/user/1000/farview-boot-lock.ok", "ok\n");
     assert(!tr_boot_lock_pending(root, 1000));
-    drop(root, "/run/user/1000/tailremote-boot-lock.ok");
-    put(root, "/run/tailremote/boot-login.done", "");
+    drop(root, "/run/user/1000/farview-boot-lock.ok");
+    put(root, "/run/farview/boot-login.done", "");
     assert(!tr_boot_lock_pending(root, 1000));
-    drop(root, "/run/tailremote/boot-login.done");
+    drop(root, "/run/farview/boot-login.done");
 
     /* Unreadable state counts as not locked yet. */
-    put(root, "/etc/tailremote/boot-login.conf", "UID=abc\n");
+    put(root, "/etc/farview/boot-login.conf", "UID=abc\n");
     assert(tr_boot_lock_pending(root, 1000));
-    put(root, "/etc/tailremote/boot-login.conf", "");
+    put(root, "/etc/farview/boot-login.conf", "");
     assert(tr_boot_lock_pending(root, 1000));
 }
 

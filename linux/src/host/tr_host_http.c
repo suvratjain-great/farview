@@ -147,7 +147,7 @@ bool tr_host_unlock_transport_ok(tr_host_t *host, const tailhttp_conn_t *conn,
     /* Tailscale Serve is HTTPS and local requests never leave the machine. */
     if (!is_direct_req) return true;
     if (is_loopback_ip(req->peer_ip)) return true;
-    const char *allow = getenv("TAILREMOTE_ALLOW_PLAINTEXT_UNLOCK");
+    const char *allow = getenv("FARVIEW_ALLOW_PLAINTEXT_UNLOCK");
     if (allow && strcmp(allow, "1") == 0) return true;
     /* Plain HTTP to the host's Tailscale address is still inside WireGuard. */
     char local_ip[64];
@@ -407,7 +407,7 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
         /* Any local user can reach the tailnet URL through Tailscale Serve and
          * would arrive as this host. Do not let that control the desktop. */
         if (from_self && !host->cfg.allow_local_offer && !self_origin_allowed(req)) {
-            tailhttp_send_error(conn, 403, "Open TailRemote from another tailnet device", NULL, false);
+            tailhttp_send_error(conn, 403, "Open Farview from another tailnet device", NULL, false);
             return;
         }
         tailhttp_mark_authenticated(conn);
@@ -418,7 +418,7 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
         strcmp(req->method, "PUT") == 0 || strcmp(req->method, "PATCH") == 0) {
         const char *origin = tailhttp_header(req, "Origin");
         if (!tailhttp_origin_matches(origin, expected_origin)) {
-            tailhttp_send_error(conn, 403, "Open this action from TailRemote.", NULL, false);
+            tailhttp_send_error(conn, 403, "Open this action from Farview.", NULL, false);
             return;
         }
     }

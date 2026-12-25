@@ -1,5 +1,5 @@
 #pragma once
-// Starts TailRemoteNet.exe with a token that can do as little as possible.
+// Starts FarviewNet.exe with a token that can do as little as possible.
 #include "Wire.h"
 #include <windows.h>
 #include <string>

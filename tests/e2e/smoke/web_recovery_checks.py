@@ -138,7 +138,7 @@ def run_sign_in_and_lock_checks(cdp: Any, base_url: str, status_state: dict[str,
         sid = open_page(_LOCKED_GERMAN)
         # The German pack is fetched from the host that served the page, then cached.
         wait_until(lambda: cdp.evaluate(
-            "Object.keys(localStorage).some(k => k.startsWith('tailremote.i18n.de.')) && "
+            "Object.keys(localStorage).some(k => k.startsWith('farview.i18n.de.')) && "
             "performance.getEntriesByType('resource').some(e => e.name.startsWith(location.origin + '/i18n/de.json'))",
             sid), "The staged bundle did not serve its own language pack", 15.0)
         cdp.call("Page.reload", session_id=sid)

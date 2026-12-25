@@ -222,7 +222,7 @@ static void testHostArgs() {
     CHECK(!hostargs::parseChildArgs(L"--host extra", got));
     CHECK(!hostargs::parseChildArgs(L"--host --stop-event", got));
     // The fixed names of older builds, which anyone could create first, are not accepted.
-    CHECK(!hostargs::parseChildArgs(L"--host --stop-event Global\\TailRemote.ServiceStop", got));
+    CHECK(!hostargs::parseChildArgs(L"--host --stop-event Global\\Farview.ServiceStop", got));
     CHECK(!hostargs::parseChildArgs(L"--host --sas-event " + sent.stopEvent, got));
     CHECK(!hostargs::isServiceEventName(std::wstring(hostargs::kStopEventPrefix) + std::wstring(64, L'G'),
                                         hostargs::kStopEventPrefix));

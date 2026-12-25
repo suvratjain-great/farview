@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[2] / "linux/packaging/tailremote-boot-login"
+SCRIPT = Path(__file__).resolve().parents[2] / "linux/packaging/farview-boot-login"
 
 STUBS = {
     "getent": 'echo "kim:x:${KIM_UID:-1000}:1000::/home/kim:/bin/bash"',
@@ -58,14 +58,14 @@ class BootLoginTest(unittest.TestCase):
             stub = self.bin / name
             stub.write_text(f"#!/bin/bash\n{body}\n")
             stub.chmod(0o755)
-        self.self_path = self.put("usr/lib/tailremote/tailremote-boot-login", SCRIPT.read_text())
+        self.self_path = self.put("usr/lib/farview/farview-boot-login", SCRIPT.read_text())
         self.self_path.chmod(0o755)
         self.env = {
             "PATH": f"{self.bin}:/usr/bin:/bin",
             "S": str(self.state),
-            "TAILREMOTE_BOOT_ROOT": str(self.root),
-            "TAILREMOTE_BOOT_POLLS": "3",
-            "TAILREMOTE_BOOT_TRIES": "2",
+            "FARVIEW_BOOT_ROOT": str(self.root),
+            "FARVIEW_BOOT_POLLS": "3",
+            "FARVIEW_BOOT_TRIES": "2",
             "HOME": "/home/kim",
         }
         self.put("etc/pam.d/swaylock", "auth include login\n")
@@ -130,11 +130,11 @@ class BootLoginTest(unittest.TestCase):
     def assert_no_autologin(self):
         for rel in ("etc/gdm3/custom.conf", "etc/greetd/config.toml"):
             if self.path(rel).exists():
-                self.assertNotIn("tailremote", self.path(rel).read_text())
-        self.assertFalse(self.path("etc/sddm.conf.d/zz-tailremote-autologin.conf").exists())
+                self.assertNotIn("farview", self.path(rel).read_text())
+        self.assertFalse(self.path("etc/sddm.conf.d/zz-farview-autologin.conf").exists())
 
     def done(self):
-        return self.path("run/tailremote/boot-login.done").exists()
+        return self.path("run/farview/boot-login.done").exists()
 
     # setup and removal
     def test_gdm_enable_and_disable_restore_the_file(self):
@@ -143,13 +143,13 @@ class BootLoginTest(unittest.TestCase):
         self.assertIn("Full-disk encryption", out)
         self.assertIn("keyring", out)
         text = conf.read_text()
-        self.assertIn("[daemon]\n# BEGIN tailremote-boot-login\nAutomaticLoginEnable=true\n"
+        self.assertIn("[daemon]\n# BEGIN farview-boot-login\nAutomaticLoginEnable=true\n"
                       "AutomaticLogin=kim\n", text)
-        state = self.path("etc/tailremote/boot-login.conf").read_text()
+        state = self.path("etc/farview/boot-login.conf").read_text()
         for line in ("UID=1000", "USER=kim", "DM=gdm", "METHOD=gnome"):
             self.assertIn(line + "\n", state)
         self.assertTrue(self.done(), "the boot that enables it must not be gated")
-        dropin = self.path("etc/systemd/system/gdm.service.d/50-tailremote-boot-login.conf")
+        dropin = self.path("etc/systemd/system/gdm.service.d/50-farview-boot-login.conf")
         self.assertIn("ExecStartPre=+/bin/sh -c '", dropin.read_text())
         self.assertNotRegex(dropin.read_text().split("sh -c", 1)[1], r"[$%]")
         self.run_script("enable", "--user", "kim", ok=False)
@@ -158,14 +158,14 @@ class BootLoginTest(unittest.TestCase):
         self.run_script("disable")
         self.assertEqual(conf.read_text(), self.GDM_ORIGINAL)
         self.assertFalse(dropin.parent.exists())
-        self.assertFalse(self.path("etc/tailremote/boot-login.conf").exists())
+        self.assertFalse(self.path("etc/farview/boot-login.conf").exists())
         self.assertIn("off", self.run_script("status").stdout)
 
     def test_gdm_without_daemon_section(self):
         self.dm("gdm.service")
         conf = self.put("etc/gdm3/daemon.conf", "[security]\n")
         self.run_script("enable", "--user", "kim")
-        self.assertIn("# BEGIN tailremote-boot-login\n[daemon]\nAutomaticLoginEnable=true\n",
+        self.assertIn("# BEGIN farview-boot-login\n[daemon]\nAutomaticLoginEnable=true\n",
                       conf.read_text())
         self.run_script("disable")
         self.assertEqual(conf.read_text(), "[security]\n")
@@ -173,7 +173,7 @@ class BootLoginTest(unittest.TestCase):
     def test_sddm_and_greetd(self):
         self.setup_sddm()
         self.run_script("enable", "--user", "kim", "--session", "plasma")
-        auto = self.path("etc/sddm.conf.d/zz-tailremote-autologin.conf")
+        auto = self.path("etc/sddm.conf.d/zz-farview-autologin.conf")
         self.assertEqual(auto.read_text(),
                          "[Autologin]\nUser=kim\nSession=plasma.desktop\nRelogin=false\n")
         self.run_script("disable")
@@ -190,7 +190,7 @@ class BootLoginTest(unittest.TestCase):
         r = self.run_script("enable", "--user", "kim", *args, ok=False)
         self.assertIn(why, r.stderr)
         self.assert_no_autologin()
-        self.assertFalse(self.path("etc/tailremote/boot-login.conf").exists())
+        self.assertFalse(self.path("etc/farview/boot-login.conf").exists())
 
     def test_refuses_when_locking_cannot_be_guaranteed(self):
         self.setup_gdm()
@@ -236,7 +236,7 @@ class BootLoginTest(unittest.TestCase):
         self.run_script("enable", "--user", "kim")
         self.run_script("preflight")
         self.assertFalse(self.done())
-        self.assertIn("systemctl restart tailremote-boot-watchdog.service", self.calls())
+        self.assertIn("systemctl restart farview-boot-watchdog.service", self.calls())
         self.assertIn("AutomaticLogin=kim", conf.read_text())
 
     def test_preflight_removes_autologin_when_guard_is_unavailable(self):
@@ -259,7 +259,7 @@ class BootLoginTest(unittest.TestCase):
             setup()
             self.run_script("enable", "--user", "kim", *args)
             unit = (self.state / "dm_unit").read_text().strip()
-            text = self.path(f"etc/systemd/system/{unit}.d/50-tailremote-boot-login.conf").read_text()
+            text = self.path(f"etc/systemd/system/{unit}.d/50-farview-boot-login.conf").read_text()
             command = re.search(r"^ExecStartPre=\+/bin/sh -c '(.*)'$", text, re.M).group(1)
             self.run_script("preflight")
             saved = self.self_path.read_text()
@@ -282,7 +282,7 @@ class BootLoginTest(unittest.TestCase):
         self.path("run/user/1000/wayland-1").write_text("")
 
     def stamp(self):
-        return self.path("run/user/1000/tailremote-boot-lock.ok").exists()
+        return self.path("run/user/1000/farview-boot-lock.ok").exists()
 
     def test_watchdog_locks_each_desktop(self):
         cases = (

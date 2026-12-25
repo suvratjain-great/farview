@@ -93,52 +93,62 @@ if command -v ldd >/dev/null 2>&1; then
     fi
 fi
 
+# Whoever builds the package maintains it; set MAINTAINER="Name <email>" before sharing one.
+MAINTAINER="${MAINTAINER:-Farview local build <root@localhost>}"
+
 WORK_DIR="$(mktemp -d)"
 STAGE_DIR="${WORK_DIR}/pkg"
 SHLIB_DIR="${WORK_DIR}/shlib"
 trap 'rm -rf "$WORK_DIR"' EXIT
 mkdir -p "$STAGE_DIR" "$SHLIB_DIR"
 
-install -Dm755 "$BINARY" "${STAGE_DIR}/usr/bin/tailremote"
+install -Dm755 "$BINARY" "${STAGE_DIR}/usr/bin/farview"
 if command -v strip >/dev/null 2>&1; then
     strip --strip-all -R .comment -R .note.gnu.gold-version -R .note.ABI-tag \
-        "${STAGE_DIR}/usr/bin/tailremote"
+        "${STAGE_DIR}/usr/bin/farview"
 fi
 
-install -Dm644 "${SOURCE_DIR}/linux/packaging/tailremote-host.service" \
-    "${STAGE_DIR}/usr/lib/systemd/user/tailremote-host.service"
-install -Dm755 "${SOURCE_DIR}/linux/packaging/tailremote-boot-login" \
-    "${STAGE_DIR}/usr/lib/tailremote/tailremote-boot-login"
-ln -s ../lib/tailremote/tailremote-boot-login "${STAGE_DIR}/usr/bin/tailremote-boot-login"
-install -Dm755 "${SOURCE_DIR}/linux/packaging/waybar-tailremote.sh" \
-    "${STAGE_DIR}/usr/share/tailremote/waybar-tailremote.sh"
-install -Dm644 "${SOURCE_DIR}/linux/packaging/tailremote.desktop" \
-    "${STAGE_DIR}/usr/share/applications/tailremote.desktop"
+install -Dm644 "${SOURCE_DIR}/linux/packaging/farview-host.service" \
+    "${STAGE_DIR}/usr/lib/systemd/user/farview-host.service"
+install -Dm755 "${SOURCE_DIR}/linux/packaging/farview-boot-login" \
+    "${STAGE_DIR}/usr/lib/farview/farview-boot-login"
+ln -s ../lib/farview/farview-boot-login "${STAGE_DIR}/usr/bin/farview-boot-login"
+install -Dm755 "${SOURCE_DIR}/linux/packaging/waybar-farview.sh" \
+    "${STAGE_DIR}/usr/share/farview/waybar-farview.sh"
+install -Dm644 "${SOURCE_DIR}/linux/packaging/farview.desktop" \
+    "${STAGE_DIR}/usr/share/applications/farview.desktop"
 
-install -dm755 "${STAGE_DIR}/usr/share/tailremote/web"
-cp -a "${SOURCE_DIR}/web/." "${STAGE_DIR}/usr/share/tailremote/web/"
-python3 "${SOURCE_DIR}/scripts/minify-web.py" "${STAGE_DIR}/usr/share/tailremote/web"
+install -dm755 "${STAGE_DIR}/usr/share/farview/web"
+cp -a "${SOURCE_DIR}/web/." "${STAGE_DIR}/usr/share/farview/web/"
+python3 "${SOURCE_DIR}/scripts/minify-web.py" "${STAGE_DIR}/usr/share/farview/web"
 
 install -dm755 "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps"
-ln -s /usr/share/tailremote/web/icon.svg \
-    "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps/tailremote.svg"
+ln -s /usr/share/farview/web/icon.svg \
+    "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps/farview.svg"
 
-install -dm755 "${STAGE_DIR}/usr/share/doc/tailremote"
-cat > "${STAGE_DIR}/usr/share/doc/tailremote/copyright" <<'EOF'
+install -dm755 "${STAGE_DIR}/usr/share/doc/farview"
+cat > "${STAGE_DIR}/usr/share/doc/farview/copyright" <<'EOF'
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: tailremote
-Source: https://github.com/LewisOrton/tailremote
+Upstream-Name: farview
+Comment: Farview is a modified version of TailRemote 2.5.0 by Lewis Orton
+ (https://github.com/LewisOrton/tailremote), changed in December 2026.
+ See NOTICE.md in this directory.
 
 Files: *
-Copyright: 2025-2026 Lewis Orton
+Copyright: 2025-2026 Lewis Orton (TailRemote)
+  2026 Farview modifications
 License: AGPL-3.0-only
  This program is free software: you can redistribute it and/or modify
  it under the terms of the GNU Affero General Public License version 3
  as published by the Free Software Foundation.
  .
- See https://www.gnu.org/licenses/agpl-3.0.en.html for the full license text.
+ The full license text is in LICENSE in this directory. Third-party notices
+ are in THIRD_PARTY_LICENSES.md.
 EOF
-chmod 0644 "${STAGE_DIR}/usr/share/doc/tailremote/copyright"
+chmod 0644 "${STAGE_DIR}/usr/share/doc/farview/copyright"
+for doc in LICENSE NOTICE.md THIRD_PARTY_LICENSES.md README.md; do
+    install -m 644 "${SOURCE_DIR}/${doc}" "${STAGE_DIR}/usr/share/doc/farview/${doc}"
+done
 
 INSTALLED_SIZE="$(du -sk "${STAGE_DIR}" | awk '{print $1}')"
 
@@ -147,12 +157,12 @@ SHLIBS_DEPENDS=""
 if command -v dpkg-shlibdeps >/dev/null 2>&1; then
     mkdir -p "${SHLIB_DIR}/debian"
     cat > "${SHLIB_DIR}/debian/control" <<EOF
-Source: tailremote
+Source: farview
 
-Package: tailremote
+Package: farview
 Architecture: ${ARCH}
 EOF
-    SHLIBS_OUT="$(cd "$SHLIB_DIR" && dpkg-shlibdeps -O "${STAGE_DIR}/usr/bin/tailremote" 2>/dev/null || true)"
+    SHLIBS_OUT="$(cd "$SHLIB_DIR" && dpkg-shlibdeps -O "${STAGE_DIR}/usr/bin/farview" 2>/dev/null || true)"
     SHLIBS_DEPENDS="$(printf '%s\n' "$SHLIBS_OUT" | sed -n 's/^shlibs:Depends=//p' | head -n 1)"
 fi
 
@@ -171,13 +181,12 @@ fi
 
 install -dm755 "${STAGE_DIR}/DEBIAN"
 cat > "${STAGE_DIR}/DEBIAN/control" <<EOF
-Package: tailremote
+Package: farview
 Version: ${VERSION}
 Section: net
 Priority: optional
 Architecture: ${ARCH}
-Maintainer: Lewis Orton <hello@lewiso.com>
-Homepage: https://tailremote.com
+Maintainer: ${MAINTAINER}
 Installed-Size: ${INSTALLED_SIZE}
 Depends: ${DEPENDS}
 Recommends: ${RECOMMENDS}
@@ -208,8 +217,8 @@ cat > "${STAGE_DIR}/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
 
-if [ "$1" = "remove" ] && [ -z "${DPKG_ROOT:-}" ] && [ -f /etc/tailremote/boot-login.conf ]; then
-    /usr/lib/tailremote/tailremote-boot-login disable
+if [ "$1" = "remove" ] && [ -z "${DPKG_ROOT:-}" ] && [ -f /etc/farview/boot-login.conf ]; then
+    /usr/lib/farview/farview-boot-login disable
 fi
 EOF
 chmod 0755 "${STAGE_DIR}/DEBIAN/prerm"
@@ -230,7 +239,7 @@ EOF
 chmod 0755 "${STAGE_DIR}/DEBIAN/postrm"
 
 mkdir -p "$OUT_DIR"
-DEB_PATH="${OUT_DIR}/tailremote_${VERSION}_${ARCH}.deb"
+DEB_PATH="${OUT_DIR}/farview_${VERSION}_${ARCH}.deb"
 dpkg-deb --build --root-owner-group -Zxz -z9 -Sextreme "$STAGE_DIR" "$DEB_PATH"
 
 if [[ "$ARCH" == "amd64" ]]; then

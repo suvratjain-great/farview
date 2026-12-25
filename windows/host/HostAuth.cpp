@@ -286,7 +286,7 @@ void registerTailnetAuth(http::Server& server, HostState& state) {
                 return http::Server::HandlerResponse::Handled;
             }
             if (fromSelf && !policy::thisMachineMayUse(r.method, r.path)) {
-                replyError(res, "Open TailRemote from another tailnet device", 403);
+                replyError(res, "Open Farview from another tailnet device", 403);
                 return http::Server::HandlerResponse::Handled;
             }
         }
@@ -330,7 +330,7 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
         if (state.enforceAccessPolicy && !policy::thisMachineMayUse(r.method, r.path) &&
             !(r.method == "POST" && r.path == "/api/auth") &&
             (state.ownAddress ? state.ownAddress(r.remote_addr) : isThisMachine(r.remote_addr))) {
-            replyError(res, "Open TailRemote from another device", 403);
+            replyError(res, "Open Farview from another device", 403);
             return http::Server::HandlerResponse::Handled;
         }
 
@@ -392,7 +392,7 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
 
         if (r.path == "/api/auth" && r.method == "POST") {
             if (!originMatches(r.get_header_value("Origin"), origin)) {
-                replyError(res, "Open this action from TailRemote.", 403);
+                replyError(res, "Open this action from Farview.", 403);
                 return http::Server::HandlerResponse::Handled;
             }
             if (!checkBodyLimit(r, res)) {
@@ -447,7 +447,7 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
             }
             if (r.method != "GET" && r.method != "HEAD") {
                 if (!originMatches(r.get_header_value("Origin"), origin)) {
-                    replyError(res, "Open this action from TailRemote.", 403);
+                    replyError(res, "Open this action from Farview.", 403);
                     return http::Server::HandlerResponse::Handled;
                 }
                 if (!checkBodyLimit(r, res)) {

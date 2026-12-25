@@ -134,7 +134,7 @@ static const wchar_t *skip_argv0(const wchar_t *cmd) {
 }
 
 static void fail_msg(const wchar_t *msg, int silent) {
-    if (!silent) MessageBoxW(NULL, msg, L"TailRemote Setup", MB_OK | MB_ICONERROR);
+    if (!silent) MessageBoxW(NULL, msg, L"Farview Setup", MB_OK | MB_ICONERROR);
 }
 
 static void remove_tree(const wchar_t *dir) {
@@ -251,7 +251,7 @@ void WINAPI wWinMainCRTStartup(void) {
     for (uint64_t attempt = 0; attempt < 32; ++attempt) {
         stageDir[0] = 0;
         if (!wcat_checked(stageDir, 512, tmpBase) ||
-            !wcat_checked(stageDir, 512, L"TailRemote-setup-")) {
+            !wcat_checked(stageDir, 512, L"Farview-setup-")) {
             break;
         }
         wappend_u64(stageDir, 512, nonce + attempt * 0x9E3779B97F4A7C15ULL);
@@ -278,19 +278,19 @@ void WINAPI wWinMainCRTStartup(void) {
     static wchar_t payloadDir[640];
     payloadDir[0] = 0;
     wcat_checked(payloadDir, 640, stageDir);
-    wcat_checked(payloadDir, 640, L"\\TailRemote");
+    wcat_checked(payloadDir, 640, L"\\Farview");
 
     static wchar_t exePath[700];
     exePath[0] = 0;
     wcat_checked(exePath, 700, payloadDir);
-    wcat_checked(exePath, 700, L"\\TailRemote.exe");
+    wcat_checked(exePath, 700, L"\\Farview.exe");
 
     if (GetFileAttributesW(exePath) == INVALID_FILE_ATTRIBUTES) {
         payloadDir[0] = 0;
         wcat_checked(payloadDir, 640, stageDir);
         exePath[0] = 0;
         wcat_checked(exePath, 700, payloadDir);
-        wcat_checked(exePath, 700, L"\\TailRemote.exe");
+        wcat_checked(exePath, 700, L"\\Farview.exe");
     }
 
     size_t extraLen = extraArgs ? wlen(extraArgs) : 0;
@@ -328,7 +328,7 @@ void WINAPI wWinMainCRTStartup(void) {
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);
         } else {
-            fail_msg(L"Could not launch TailRemote installer.", silent);
+            fail_msg(L"Could not launch Farview installer.", silent);
         }
     }
 

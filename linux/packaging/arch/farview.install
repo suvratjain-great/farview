@@ -1,0 +1,16 @@
+post_install() {
+    printf '==> Enable the user service with: systemctl --user enable --now farview-host.service\n'
+    printf '==> If a host firewall is active, allow Farview traffic: tcp:7443 + ephemeral WebRTC UDP on tailscale0 (or Direct-mode TCP + WebRTC UDP).\n'
+}
+
+post_upgrade() {
+    printf '==> Reload and restart the user service with: systemctl --user daemon-reload && systemctl --user restart farview-host.service\n'
+    printf '==> If auto-start was enabled on an earlier version, refresh symlinks with: systemctl --user reenable farview-host.service\n'
+}
+
+pre_remove() {
+    # Removing the package must not leave an automatic login behind.
+    if [ -f /etc/farview/boot-login.conf ]; then
+        /usr/lib/farview/farview-boot-login disable
+    fi
+}

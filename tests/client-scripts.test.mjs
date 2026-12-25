@@ -23,7 +23,7 @@ function sandbox(t) {
   fs.mkdirSync(path.join(dir, 'Desktop'));
   const fake = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   fake('google-chrome', 'printf "%s\\n" "$@" > "$HOME/browser.args"');
-  fake('tailremote', 'echo "$@" >> "$HOME/wake.args"');
+  fake('farview', 'echo "$@" >> "$HOME/wake.args"');
   fake('notify-send', 'exit 0');
   fake('gio', 'exit 0');
   fake('xdg-user-dir', 'echo "$HOME/Desktop"');

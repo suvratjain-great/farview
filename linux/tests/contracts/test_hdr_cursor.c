@@ -1,4 +1,4 @@
-#ifdef TAILREMOTE_HAS_PIPEWIRE
+#ifdef FARVIEW_HAS_PIPEWIRE
 #include "capture/tr_capture_pipewire_internal.h"
 #include <spa/buffer/buffer.h>
 #include <spa/buffer/meta.h>

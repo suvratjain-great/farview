@@ -201,6 +201,12 @@ export function renderStreamPanel({
     }
   }
 
+  const about = el('a', t('about.link'), 'aboutLink');
+  about.href = '/about.html';
+  about.target = '_blank';
+  about.rel = 'noopener';
+  content.append(about);
+
   const join = (...values) => values.filter(Boolean).join(' · ');
   const renderNetwork = () => {
     network.textContent = join(formatNetworkPath(lastNetworkPath), lastRttText, lastMbpsText) || 'Waiting for network…';

@@ -11,7 +11,7 @@ extern "C" {
 
 /*
  * No update feed is built in, so nothing is contacted unless the person sets
- * TAILREMOTE_UPDATE_URL. The feed must be HTTPS (plain HTTP only on loopback),
+ * FARVIEW_UPDATE_URL. The feed must be HTTPS (plain HTTP only on loopback),
  * and packages must be HTTPS, under the feed's own host and directory, with a
  * SHA-256.
  */
@@ -75,7 +75,7 @@ bool tr_update_launch_terminal(const char *latest_version, const char *pkg_url,
 bool tr_update_launch_terminal_for_platform(const char *latest_version, const char *pkg_url,
                                             const char *sha256, const char *platform_key);
 
-/* Fetch and parse the update manifest (respecting TAILREMOTE_UPDATE_URL and optional stop_flag). */
+/* Fetch and parse the update manifest (respecting FARVIEW_UPDATE_URL and optional stop_flag). */
 bool tr_update_fetch(const char *current_version, const atomic_bool *stop_flag,
                      tr_update_info_t *out);
 /* Worker-thread manifest refresh with cached release retention on fetch failure. */

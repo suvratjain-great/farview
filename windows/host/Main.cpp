@@ -40,8 +40,8 @@ NOTIFYICONDATAW icon{sizeof(icon)};
 constexpr UINT tray = WM_APP + 1;
 constexpr UINT msgStartupWarning = WM_APP + 2;
 constexpr UINT msgOpenPanel = WM_APP + 3;
-constexpr wchar_t kPanelWindowClass[] = L"TailRemote.NativePanel";
-constexpr wchar_t kPanelPortProp[] = L"TailRemote.ApiPort";
+constexpr wchar_t kPanelWindowClass[] = L"Farview.NativePanel";
+constexpr wchar_t kPanelPortProp[] = L"Farview.ApiPort";
 UINT taskbarCreatedMsg = 0;
 
 struct LaunchedPanel {
@@ -59,7 +59,7 @@ std::wstring startupWarningText;
 uint16_t trayApiPort() {
     static const uint16_t cached = []() -> uint16_t {
         wchar_t buf[16]{};
-        DWORD n = GetEnvironmentVariableW(L"TAILREMOTE_PANEL_PORT", buf, ARRAYSIZE(buf));
+        DWORD n = GetEnvironmentVariableW(L"FARVIEW_PANEL_PORT", buf, ARRAYSIZE(buf));
         if (n > 0 && n < ARRAYSIZE(buf)) {
             wchar_t* end = nullptr;
             unsigned long v = wcstoul(buf, &end, 10);
@@ -93,7 +93,7 @@ bool ownedBySystemOrAdministrators(HANDLE object) {
 }
 
 bool isServiceHostRunning() {
-    return isMutexPresent(L"Global\\TailRemote.Host");
+    return isMutexPresent(L"Global\\Farview.Host");
 }
 
 void waitForServiceHost(DWORD timeoutMs) {
@@ -105,7 +105,7 @@ void waitForServiceHost(DWORD timeoutMs) {
 
 bool spawnPanelProcess(const wchar_t* params, PROCESS_INFORMATION& pi) {
     auto dir = tv::executableDirectory();
-    auto app = tv::fs::join(dir, L"TailRemote.exe");
+    auto app = tv::fs::join(dir, L"Farview.exe");
     std::wstring cmdLine = L"\"" + app + L"\" --panel";
     if (params && *params) {
         cmdLine += L" ";
@@ -125,7 +125,7 @@ bool spawnPanelProcess(const wchar_t* params, PROCESS_INFORMATION& pi) {
 void requestOpenPanelOnExistingTray() {
     const ULONGLONG deadline = GetTickCount64() + 5000;
     while (true) {
-        if (HWND existing = FindWindowW(L"TailRemoteHost", nullptr)) {
+        if (HWND existing = FindWindowW(L"FarviewHost", nullptr)) {
             DWORD pid = 0;
             if (GetWindowThreadProcessId(existing, &pid) && pid) {
                 AllowSetForegroundWindow(pid);
@@ -137,7 +137,7 @@ void requestOpenPanelOnExistingTray() {
             }
             return;
         }
-        if (!isMutexPresent(L"Local\\TailRemote.Tray") && !isMutexPresent(L"Local\\TailRemote.Host")) {
+        if (!isMutexPresent(L"Local\\Farview.Tray") && !isMutexPresent(L"Local\\Farview.Host")) {
             return;
         }
         if (GetTickCount64() >= deadline) return;
@@ -146,7 +146,7 @@ void requestOpenPanelOnExistingTray() {
 }
 
 void closeExistingTrayAndWait(DWORD timeoutMs) {
-    HWND existing = FindWindowW(L"TailRemoteHost", nullptr);
+    HWND existing = FindWindowW(L"FarviewHost", nullptr);
     if (!existing) return;
     DWORD pid = 0;
     GetWindowThreadProcessId(existing, &pid);
@@ -162,16 +162,16 @@ void closeExistingTrayAndWait(DWORD timeoutMs) {
 }
 
 HANDLE acquireTrayMutexWithHandoff(bool serviceMode, bool managedService, bool openPanelOnExisting) {
-    HANDLE traySingle = CreateMutexW(nullptr, FALSE, L"Local\\TailRemote.Tray");
+    HANDLE traySingle = CreateMutexW(nullptr, FALSE, L"Local\\Farview.Tray");
     const DWORD err = GetLastError();
     const bool trayExists = (traySingle && err == ERROR_ALREADY_EXISTS) ||
                             (!traySingle && err == ERROR_ACCESS_DENIED);
     if (!traySingle && !trayExists) return nullptr;
     if (!trayExists) return traySingle;
 
-    // Wait for an existing Local\TailRemote.Tray mutex to clear during mode transitions.
+    // Wait for an existing Local\Farview.Tray mutex to clear during mode transitions.
     bool shouldReplace = !serviceMode;
-    if (serviceMode && isMutexPresent(L"Local\\TailRemote.Host")) {
+    if (serviceMode && isMutexPresent(L"Local\\Farview.Host")) {
         shouldReplace = true;
     }
     if (!shouldReplace) {
@@ -181,7 +181,7 @@ HANDLE acquireTrayMutexWithHandoff(bool serviceMode, bool managedService, bool o
                 if (sr.status == tv::ServiceStartStatus::Failed && !sr.error.empty()) {
                     std::wstring text = tv::i18n::toWide(sr.error);
                     OutputDebugStringW(text.c_str());
-                    MessageBoxW(nullptr, text.c_str(), L"TailRemote", MB_ICONWARNING);
+                    MessageBoxW(nullptr, text.c_str(), L"Farview", MB_ICONWARNING);
                 }
                 if (sr.status == tv::ServiceStartStatus::AlreadyRunning ||
                     sr.status == tv::ServiceStartStatus::Started) {
@@ -200,7 +200,7 @@ HANDLE acquireTrayMutexWithHandoff(bool serviceMode, bool managedService, bool o
     closeExistingTrayAndWait(5000);
     const ULONGLONG deadline = GetTickCount64() + 5000;
     while (GetTickCount64() < deadline) {
-        traySingle = CreateMutexW(nullptr, FALSE, L"Local\\TailRemote.Tray");
+        traySingle = CreateMutexW(nullptr, FALSE, L"Local\\Farview.Tray");
         if (!traySingle) return nullptr;
         if (GetLastError() != ERROR_ALREADY_EXISTS) return traySingle;
         CloseHandle(traySingle);
@@ -272,8 +272,8 @@ bool hasPendingUnclosedPanel(const std::vector<DWORD>& closedPids) {
 
 bool isPanelMutexPresent(uint16_t port) {
     std::wstring name = (port != 17581)
-        ? (L"Local\\TailRemote.NativePanel." + std::to_wstring(port))
-        : L"Local\\TailRemote.NativePanel";
+        ? (L"Local\\Farview.NativePanel." + std::to_wstring(port))
+        : L"Local\\Farview.NativePanel";
     return isMutexPresent(name.c_str());
 }
 
@@ -315,7 +315,7 @@ LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
             startupWarningText.clear();
         }
         if (!quitting && !text.empty()) {
-            MessageBoxW(window, text.c_str(), L"TailRemote", MB_ICONWARNING);
+            MessageBoxW(window, text.c_str(), L"Farview", MB_ICONWARNING);
         }
         return 0;
     }
@@ -326,11 +326,20 @@ LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
         HMENU menu = CreatePopupMenu();
         AppendMenuW(menu, MF_STRING, 1, tv::i18n::tr(lang, tv::i18n::Key::TrayOpen).c_str());
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, 3, L"Farview \u00B7 AGPL-3.0");
         AppendMenuW(menu, MF_STRING, 2, tv::i18n::tr(lang, tv::i18n::Key::TrayQuit).c_str());
         POINT pt{}; GetCursorPos(&pt); SetForegroundWindow(window);
         auto choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, window, nullptr);
         DestroyMenu(menu);
         if (choice == 1) panel();
+        if (choice == 3) {
+            MessageBoxW(nullptr,
+                L"Farview is a modified version of TailRemote by Lewis Orton (changed December 2026).\n\n"
+                L"Free software under the GNU AGPL-3.0, with no warranty. LICENSE, NOTICE.md and "
+                L"THIRD_PARTY_LICENSES.md are in the install folder.\n\n"
+                L"Original project: https://github.com/LewisOrton/tailremote",
+                L"About Farview", MB_ICONINFORMATION);
+        }
         if (choice == 2 && IsWindow(window)) {
             {
                 std::lock_guard lock(panelLaunchMutex);
@@ -398,7 +407,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
         tv::setRemoteSasEvent(child.sasEvent);
         // Any local user can take this name first. Only another host, which runs as SYSTEM, is a
         // reason to exit; the listening port stays exclusive either way.
-        HANDLE single = CreateMutexW(nullptr, FALSE, L"Global\\TailRemote.Host");
+        HANDLE single = CreateMutexW(nullptr, FALSE, L"Global\\Farview.Host");
         const DWORD mutexError = GetLastError();
         if (single && mutexError == ERROR_ALREADY_EXISTS && ownedBySystemOrAdministrators(single)) {
             CloseHandle(single);
@@ -431,7 +440,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     const bool serviceMode = managedService || isServiceHostRunning();
     HANDLE hostSingle = nullptr;
     if (!serviceMode) {
-        hostSingle = CreateMutexW(nullptr, FALSE, L"Local\\TailRemote.Host");
+        hostSingle = CreateMutexW(nullptr, FALSE, L"Local\\Farview.Host");
         const DWORD err = GetLastError();
         const bool hostExists = (hostSingle && err == ERROR_ALREADY_EXISTS) ||
                                 (!hostSingle && err == ERROR_ACCESS_DENIED);
@@ -451,9 +460,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
 
     taskbarCreatedMsg = RegisterWindowMessageW(L"TaskbarCreated");
     WNDCLASSW wc{};
-    wc.lpfnWndProc = messages; wc.hInstance = instance; wc.lpszClassName = L"TailRemoteHost";
+    wc.lpfnWndProc = messages; wc.hInstance = instance; wc.lpszClassName = L"FarviewHost";
     RegisterClassW(&wc);
-    HWND window = CreateWindowW(wc.lpszClassName, L"TailRemote", 0, 0,0,0,0,nullptr,nullptr,instance,nullptr);
+    HWND window = CreateWindowW(wc.lpszClassName, L"Farview", 0, 0,0,0,0,nullptr,nullptr,instance,nullptr);
     if (!window) {
         CloseHandle(traySingle);
         if (hostSingle) CloseHandle(hostSingle);
@@ -461,7 +470,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     }
     icon.hWnd = window; icon.uID = 1; icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     icon.uCallbackMessage = tray; icon.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(101));
-    wcscpy_s(icon.szTip,L"TailRemote");
+    wcscpy_s(icon.szTip,L"Farview");
     Shell_NotifyIconW(NIM_ADD, &icon);
     stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     int result = 0;
@@ -475,7 +484,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
             if (!tv::serve(*tv::sandboxNetwork(), false, quitting, nullptr, nullptr, nullptr, &err)) {
                 std::wstring text = tv::i18n::toWide(err);
                 OutputDebugStringW(text.c_str());
-                MessageBoxW(nullptr, text.c_str(), L"TailRemote", MB_ICONERROR);
+                MessageBoxW(nullptr, text.c_str(), L"Farview", MB_ICONERROR);
                 result = 1;
             }
             PostMessageW(window,WM_CLOSE,0,0);

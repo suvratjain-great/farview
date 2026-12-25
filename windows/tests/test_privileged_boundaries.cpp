@@ -116,7 +116,7 @@ int testServiceDirectoryTrust() {
 
     const std::wstring tempRoot = fs::tempDirectory();
     CHECK(!tempRoot.empty());
-    const std::wstring scratch = fs::join(tempRoot, L"TailRemoteSvcTrust-" + fs::randomHexNonce(8));
+    const std::wstring scratch = fs::join(tempRoot, L"FarviewSvcTrust-" + fs::randomHexNonce(8));
     CHECK(CreateDirectoryW(scratch.c_str(), nullptr) != FALSE);
 
     const std::wstring writableDir = fs::join(scratch, L"user-writable");
@@ -165,7 +165,7 @@ int testServiceDirectoryTrust() {
 
         if (pfLen > 0 && pfLen < ARRAYSIZE(pfBuf)) {
             const std::wstring trustedDir =
-                fs::join(std::wstring(pfBuf, pfLen), L"TailRemoteSvcTrust-" + fs::randomHexNonce(8));
+                fs::join(std::wstring(pfBuf, pfLen), L"FarviewSvcTrust-" + fs::randomHexNonce(8));
             CHECK(fs::ensureProtectedDirectory(trustedDir,
                                                L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"));
             CHECK(fs::isTrustedServiceDirectory(trustedDir));
@@ -264,12 +264,12 @@ int main() {
 
     // 2. Firewall scope helpers
     {
-        CHECK(isOwnedFirewallRuleName(L"TailRemote"));
-        CHECK(isOwnedFirewallRuleName(L"TailRemote (UDP)"));
-        CHECK(isOwnedFirewallRuleName(L"tailremote (tcp)"));
-        CHECK(isOwnedFirewallRuleName(L"TailRemote (LAN UDP)"));
-        CHECK(isOwnedFirewallRuleName(L"TailRemote (LAN TCP)"));
-        CHECK(!isOwnedFirewallRuleName(L"Block TailRemote"));
+        CHECK(isOwnedFirewallRuleName(L"Farview"));
+        CHECK(isOwnedFirewallRuleName(L"Farview (UDP)"));
+        CHECK(isOwnedFirewallRuleName(L"farview (tcp)"));
+        CHECK(isOwnedFirewallRuleName(L"Farview (LAN UDP)"));
+        CHECK(isOwnedFirewallRuleName(L"Farview (LAN TCP)"));
+        CHECK(!isOwnedFirewallRuleName(L"Block Farview"));
         CHECK(!isOwnedFirewallRuleName(L"Corporate Policy"));
         CHECK(!isOwnedFirewallRuleName(L""));
 
@@ -317,7 +317,7 @@ int main() {
         CHECK(vddSddl.find(L"(A;OICI;0x1301bf;;;BU)") == std::wstring::npos);
         CHECK(fs::buildVddConfigDirSddl(L"S-1-5-32-545").find(L"0x1301bf") == std::wstring::npos);
 
-        const std::wstring stage = fs::createProtectedStagingDir(L"TailRemoteTest", false);
+        const std::wstring stage = fs::createProtectedStagingDir(L"FarviewTest", false);
         CHECK(!stage.empty());
         CHECK(fs::isDirectory(stage));
         CHECK(!fs::hasReparsePointInTree(stage));
@@ -337,7 +337,7 @@ int main() {
 
     // 4. Uninstaller deferred PowerShell cleanup isolation
     {
-        const std::wstring stage = fs::createProtectedStagingDir(L"TailRemoteUninstallTest", false);
+        const std::wstring stage = fs::createProtectedStagingDir(L"FarviewUninstallTest", false);
         CHECK(!stage.empty());
 
         const std::wstring specialDirName =
@@ -345,7 +345,7 @@ int main() {
         const std::wstring targetDir = fs::join(stage, specialDirName);
         CHECK(CreateDirectoryW(targetDir.c_str(), nullptr) != 0);
 
-        const std::wstring hostExe = fs::join(targetDir, L"TailRemote.exe");
+        const std::wstring hostExe = fs::join(targetDir, L"Farview.exe");
         const std::wstring legacyExe = fs::join(targetDir, L"Uninstall.exe");
         const std::wstring markerFile = fs::join(stage, L"injected.txt");
         const char dummy[] = "x";

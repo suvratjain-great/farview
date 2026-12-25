@@ -1,4 +1,4 @@
-export const I18N_VERSION = '36467951135c';
+export const I18N_VERSION = 'b25d54ab16da';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -16,10 +16,11 @@ const SUPPORTED_SET = new Set(SUPPORTED_LOCALES);
 // Served by the host itself, next to the rest of the web UI.
 const DEFAULT_PACK_BASE = '/i18n';
 const DEFAULT_FETCH_TIMEOUT_MS = 4000;
-const STORAGE_PREFIX = 'tailremote.i18n.';
+const STORAGE_PREFIX = 'farview.i18n.';
 
 const EN_DICT = {
   "stage.aria": "Remote desktop",
+  "about.link": "About · modified from TailRemote · AGPL-3.0",
   "hud.connecting": "Connecting…",
   "capture.on": "Keyboard captured. Hold Esc or press Ctrl+Alt+Shift+Q to exit.",
   "capture.unavailable": "This browser cannot capture system shortcuts, so they stay on this computer.",
@@ -64,7 +65,7 @@ const EN_DICT = {
   "conn.diagNoVideo": "Connected · waiting for video…",
   "conn.diagDecode": "Connected · starting video…",
   "conn.addVirtual": "Add virtual display",
-  "conn.sameDevice": "This is your own desktop. Choose another desktop from the TailRemote menu.",
+  "conn.sameDevice": "This is your own desktop. Choose another desktop from the Farview menu.",
   "conn.displayGone": "This display is no longer connected.",
   "conn.needScreenPerm": "Enable Screen Recording on the host to view its desktop.",
   "conn.noDisplay": "No display connected on this device.",
@@ -122,7 +123,7 @@ const EN_DICT = {
   "panel.off": "Off",
   "panel.on": "On",
   "panel.sendCad": "Send Ctrl+Alt+Del",
-  "sas.requiresUnlock": "Enable Remote Unlock in the Windows TailRemote app to send Ctrl+Alt+Del.",
+  "sas.requiresUnlock": "Enable Remote Unlock in the Windows Farview app to send Ctrl+Alt+Del.",
   "panel.advanced": "Advanced & diagnostics",
   "panel.hdr": "HDR",
   "panel.swapCtrlCmd": "Swap Ctrl / Cmd",
@@ -137,7 +138,7 @@ const EN_DICT = {
   "time.dayAgo": "{n}d ago",
   "wol.sentVia": "Wake packet sent via {host}",
   "wol.failed": "Could not wake device",
-  "panel.relayFixPrompt": "Diagnose why TailRemote on {host} is relayed via {path}{detail}, then help me switch to a direct P2P connection.",
+  "panel.relayFixPrompt": "Diagnose why Farview on {host} is relayed via {path}{detail}, then help me switch to a direct P2P connection.",
   "mode.retina": "Retina",
   "mode.retinaAria": "Retina scaling",
   "mode.retinaNote": "macOS uses 1× or 2× scaling.",
@@ -253,7 +254,7 @@ function writeCachedPack(lang, pack) {
 }
 
 function resolveBaseUrl() {
-  const custom = typeof globalThis !== 'undefined' ? globalThis.__TAILREMOTE_I18N_BASE__ : null;
+  const custom = typeof globalThis !== 'undefined' ? globalThis.__FARVIEW_I18N_BASE__ : null;
   if (typeof custom === 'string' && custom.trim()) {
     return custom.trim().replace(/\/+$/, '');
   }
@@ -261,7 +262,7 @@ function resolveBaseUrl() {
 }
 
 function resolveTimeoutMs() {
-  const custom = typeof globalThis !== 'undefined' ? globalThis.__TAILREMOTE_I18N_TIMEOUT_MS__ : null;
+  const custom = typeof globalThis !== 'undefined' ? globalThis.__FARVIEW_I18N_TIMEOUT_MS__ : null;
   return Number.isFinite(custom) && custom > 0 ? custom : DEFAULT_FETCH_TIMEOUT_MS;
 }
 
@@ -453,7 +454,7 @@ export function localizeError(raw, code, status) {
   }
   if (code === 'no-physical-monitor') return t('mode.noPhysicalMonitor');
   if (code === 'vdd-not-installed') {
-    return "Virtual display isn't installed yet. Add it in TailRemote on Windows.";
+    return "Virtual display isn't installed yet. Add it in Farview on Windows.";
   }
   if (code === 'reverse-control') {
     return 'Another device is already controlling this host.';

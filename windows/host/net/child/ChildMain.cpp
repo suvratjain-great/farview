@@ -1,5 +1,5 @@
-// TailRemoteNet.exe, started only by the host (net/SandboxLaunch.cpp):
-//   TailRemoteNet.exe net1 <host pid> <control> <media> <events> (<request> <response>){64}
+// FarviewNet.exe, started only by the host (net/SandboxLaunch.cpp):
+//   FarviewNet.exe net1 <host pid> <control> <media> <events> (<request> <response>){64}
 // Every argument after the pid is an inherited pipe handle.
 #include "../../media/TimerResolution.h"
 #include "../HttpTypes.h"

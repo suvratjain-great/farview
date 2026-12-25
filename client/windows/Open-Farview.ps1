@@ -2,7 +2,7 @@
 # does not answer. Settings come from Install-Farview.ps1. Keep this file ASCII.
 param(
     [Parameter(Mandatory = $true)][string]$Name,
-    [string]$ConfigDir = (Join-Path $env:LOCALAPPDATA 'Farview'),
+    [string]$ConfigDir = (Join-Path $env:LOCALAPPDATA 'Farview\Viewer'),
     [int]$WaitSeconds = 0
 )
 
@@ -50,10 +50,10 @@ function Test-HostReady {
     return @(502, 503, 504) -notcontains $code
 }
 
-function Find-TailRemote {
-    $command = Get-Command 'tailremote' -ErrorAction SilentlyContinue
+function Find-Farview {
+    $command = Get-Command 'farview' -ErrorAction SilentlyContinue
     if ($command) { return $command.Source }
-    $path = Join-Path $env:ProgramFiles 'TailRemote\TailRemote.exe'
+    $path = Join-Path $env:ProgramFiles 'Farview\Farview.exe'
     if (Test-Path -LiteralPath $path) { return $path }
     return $null
 }
@@ -86,7 +86,7 @@ function Send-MagicPacket([string]$Mac, [string]$Broadcast) {
 function Send-Wake {
     $target = [string]$config.wake
     if (-not $target) { return $false }
-    $cli = Find-TailRemote
+    $cli = Find-Farview
     if ($cli) {
         $arguments = @('wake', $target)
         if ($config.broadcast) { $arguments += @('--broadcast', [string]$config.broadcast) }

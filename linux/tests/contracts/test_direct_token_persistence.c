@@ -87,7 +87,7 @@ static void test_fresh_normal_mode_leaves_direct_network_off(void) {
     char settings_path[PATH_MAX];
     snprintf(cfg_dir, sizeof(cfg_dir), "%s/cfg", dir);
     snprintf(settings_path, sizeof(settings_path), "%s/settings.json", cfg_dir);
-    assert(setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1) == 0);
+    assert(setenv("FARVIEW_SETTINGS_PATH", settings_path, 1) == 0);
 
     /* Without Tailscale too: nothing is exposed until the person asks. */
     g_tailscale_installed = false;
@@ -110,7 +110,7 @@ static void test_fresh_normal_mode_leaves_direct_network_off(void) {
     tr_settings_load_direct(&ds);
     assert(!tr_settings_resolve_direct_enabled(&ds));
 
-    unsetenv("TAILREMOTE_SETTINGS_PATH");
+    unsetenv("FARVIEW_SETTINGS_PATH");
     cleanup_settings_dir(dir, cfg_dir, settings_path);
 }
 
@@ -123,7 +123,7 @@ static void test_enabled_without_token_preserves_port_and_persists_token(void) {
     char settings_path[PATH_MAX];
     snprintf(cfg_dir, sizeof(cfg_dir), "%s/cfg", dir);
     snprintf(settings_path, sizeof(settings_path), "%s/settings.json", cfg_dir);
-    assert(setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1) == 0);
+    assert(setenv("FARVIEW_SETTINGS_PATH", settings_path, 1) == 0);
 
     const char *seed = "{\"directNetwork\":{\"enabled\":true,\"port\":7455},\"shareTab\":\"direct\"}";
     assert(tr_settings_write_atomic_0600(settings_path, seed, strlen(seed)));
@@ -165,7 +165,7 @@ static void test_enabled_without_token_preserves_port_and_persists_token(void) {
     tr_settings_load_direct(&ds);
     assert(strcmp(ds.token, tok1) == 0);
 
-    unsetenv("TAILREMOTE_SETTINGS_PATH");
+    unsetenv("FARVIEW_SETTINGS_PATH");
     cleanup_settings_dir(dir, cfg_dir, settings_path);
 }
 
@@ -178,7 +178,7 @@ static void test_preconfigured_token_and_ephemeral_fresh_setup(void) {
     char settings_path[PATH_MAX];
     snprintf(cfg_dir, sizeof(cfg_dir), "%s/cfg", dir);
     snprintf(settings_path, sizeof(settings_path), "%s/settings.json", cfg_dir);
-    assert(setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1) == 0);
+    assert(setenv("FARVIEW_SETTINGS_PATH", settings_path, 1) == 0);
 
     /* Fresh --direct ephemeral mode must not create settings.json. */
     g_tailscale_installed = false;
@@ -237,7 +237,7 @@ static void test_preconfigured_token_and_ephemeral_fresh_setup(void) {
     weak_cfg.direct_token = "K7M2Q9";
     assert(tr_host_create(&weak_cfg) == NULL);
 
-    unsetenv("TAILREMOTE_SETTINGS_PATH");
+    unsetenv("FARVIEW_SETTINGS_PATH");
     cleanup_settings_dir(dir, cfg_dir, settings_path);
 }
 

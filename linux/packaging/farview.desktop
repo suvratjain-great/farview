@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=TailRemote
+Name=Farview
 Comment=Zero-client remote desktop over Tailscale
-Exec=/usr/bin/tailremote panel
-Icon=tailremote
-StartupWMClass=tailremote
+Exec=/usr/bin/farview panel
+Icon=farview
+StartupWMClass=farview
 Terminal=false
 Categories=Network;RemoteAccess;

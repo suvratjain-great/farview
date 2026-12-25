@@ -21,7 +21,7 @@ std::wstring netLogPath() {
         } else {
             PWSTR local = nullptr;
             if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) {
-                dir = fs::join(local, L"TailRemote");
+                dir = fs::join(local, L"Farview");
                 CreateDirectoryW(dir.c_str(), nullptr);
             }
             CoTaskMemFree(local);
@@ -39,7 +39,7 @@ void netLog(const std::string& line, bool event) {
     std::snprintf(stamp, sizeof(stamp), "%04u-%02u-%02uT%02u:%02u:%02uZ [%lu] ", t.wYear, t.wMonth, t.wDay, t.wHour,
                   t.wMinute, t.wSecond, GetCurrentProcessId());
     const std::string out = stamp + line + "\r\n";
-    OutputDebugStringA(("TailRemote net: " + out).c_str());
+    OutputDebugStringA(("Farview net: " + out).c_str());
     std::lock_guard lock(mutex);
     const std::wstring path = netLogPath();
     if (!path.empty()) {
@@ -56,7 +56,7 @@ void netLog(const std::string& line, bool event) {
         }
     }
     if (event) {
-        if (HANDLE source = RegisterEventSourceW(nullptr, L"TailRemote")) {
+        if (HANDLE source = RegisterEventSourceW(nullptr, L"Farview")) {
             const char* text = line.c_str();
             ReportEventA(source, EVENTLOG_WARNING_TYPE, 0, 1, nullptr, 1, 0, &text, nullptr);
             DeregisterEventSource(source);

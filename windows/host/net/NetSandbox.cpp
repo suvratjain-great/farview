@@ -354,10 +354,10 @@ std::shared_ptr<Child> ensureChild(const std::shared_ptr<State>& state) {
     }
     std::string error;
     if (!fs::isRegularFile(state->exe)) {
-        error = "TailRemoteNet.exe is missing";
+        error = "FarviewNet.exe is missing";
     } else if (runningAsSystem() && !fs::isTrustedServiceExecutable(state->exe)) {
         // The service must not run a program that others can replace.
-        error = "TailRemoteNet.exe is not in a protected folder";
+        error = "FarviewNet.exe is not in a protected folder";
     }
     for (int tier = first; error.empty() && tier <= kSandboxTiers; ++tier) {
         auto child = std::make_shared<Child>();
@@ -473,7 +473,7 @@ struct Sandbox {
         state->name = name;
         wchar_t path[1024];
         const DWORD n = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
-        if (n && n < ARRAYSIZE(path)) state->exe = fs::join(fs::parentPath(path), L"TailRemoteNet.exe");
+        if (n && n < ARRAYSIZE(path)) state->exe = fs::join(fs::parentPath(path), L"FarviewNet.exe");
         watcher = std::thread(monitor, state);
     }
     ~Sandbox() {

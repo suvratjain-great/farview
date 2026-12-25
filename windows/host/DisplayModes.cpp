@@ -7,7 +7,7 @@
 
 namespace tv::modes {
 namespace {
-constexpr auto records = L"Software\\TailRemote\\TemporaryDisplayModes";
+constexpr auto records = L"Software\\Farview\\TemporaryDisplayModes";
 struct Mode {
     DWORD width, height, hz, bits, orientation, flags;
     bool operator==(const Mode&) const = default;

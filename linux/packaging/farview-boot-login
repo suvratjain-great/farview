@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Log one user in automatically at boot and lock the session at once, so that a
-# rebooted machine can be unlocked from the TailRemote viewer.
+# rebooted machine can be unlocked from the Farview viewer.
 #
 # Every path fails safe: if the lock cannot be confirmed the session is ended,
 # and if the guard cannot be started the auto-login is removed before the display
@@ -8,35 +8,35 @@
 
 set -u -o pipefail
 
-# TAILREMOTE_BOOT_ROOT redirects every system path, for tests.
-R="${TAILREMOTE_BOOT_ROOT:-}"
-SELF="$R/usr/lib/tailremote/tailremote-boot-login"
-ETC="$R/etc/tailremote"
+# FARVIEW_BOOT_ROOT redirects every system path, for tests.
+R="${FARVIEW_BOOT_ROOT:-}"
+SELF="$R/usr/lib/farview/farview-boot-login"
+ETC="$R/etc/farview"
 CONF="$ETC/boot-login.conf"
-RUN="$R/run/tailremote"
+RUN="$R/run/farview"
 DONE="$RUN/boot-login.done"
 UNIT_DIR="$R/etc/systemd/system"
-WATCHDOG=tailremote-boot-watchdog.service
-DROPIN=50-tailremote-boot-login.conf
-STAMP=tailremote-boot-lock.ok
-BEGIN="# BEGIN tailremote-boot-login"
-END="# END tailremote-boot-login"
-SDDM_OURS="$R/etc/sddm.conf.d/zz-tailremote-autologin.conf"
+WATCHDOG=farview-boot-watchdog.service
+DROPIN=50-farview-boot-login.conf
+STAMP=farview-boot-lock.ok
+BEGIN="# BEGIN farview-boot-login"
+END="# END farview-boot-login"
+SDDM_OURS="$R/etc/sddm.conf.d/zz-farview-autologin.conf"
 GDM_FILES=("$R/etc/gdm3/custom.conf" "$R/etc/gdm3/daemon.conf" "$R/etc/gdm/custom.conf")
 GREETD_FILE="$R/etc/greetd/config.toml"
 
 say() { printf '%s\n' "$*"; }
-log() { printf 'tailremote-boot-login: %s\n' "$*" >&2; }
+log() { printf 'farview-boot-login: %s\n' "$*" >&2; }
 die() { log "$*"; exit 1; }
 
 usage() {
     cat <<'EOF'
-Usage: tailremote-boot-login enable [--user NAME] [--session NAME] [--dm gdm|sddm|greetd]
-       tailremote-boot-login disable
-       tailremote-boot-login status
+Usage: farview-boot-login enable [--user NAME] [--session NAME] [--dm gdm|sddm|greetd]
+       farview-boot-login disable
+       farview-boot-login status
 
 Logs NAME in automatically when the machine boots and locks the screen at once.
-The TailRemote viewer then shows the lock screen; your password completes the
+The Farview viewer then shows the lock screen; your password completes the
 login. Supported: GDM, SDDM and greetd with GNOME (GDM only), KDE Plasma, or a
 wlroots compositor such as Sway or Hyprland (needs swaylock). Wayland only.
 
@@ -220,7 +220,7 @@ write_units() { # dm unit
     mkdir -p "$UNIT_DIR/$2.d" || return 1
     cat >"$UNIT_DIR/$WATCHDOG" <<EOF
 [Unit]
-Description=TailRemote: lock the session opened by automatic login
+Description=Farview: lock the session opened by automatic login
 StartLimitIntervalSec=0
 
 [Service]
@@ -271,8 +271,8 @@ cmd_enable() {
     done
     [ -n "$user" ] || die "say which user to log in: --user NAME"
     valid_name "$user" || die "unsupported user name"
-    [ -x "$SELF" ] || die "$SELF is missing; install the TailRemote package"
-    [ ! -f "$CONF" ] || die "already enabled; run 'tailremote-boot-login disable' first"
+    [ -x "$SELF" ] || die "$SELF is missing; install the Farview package"
+    [ ! -f "$CONF" ] || die "already enabled; run 'farview-boot-login disable' first"
 
     local unit active
     unit="$(systemctl show -p Id --value display-manager.service 2>/dev/null)"
@@ -293,7 +293,7 @@ cmd_enable() {
         gdm)
             gdm_file >/dev/null || die "no GDM configuration file found"
             grep -Eiq '^[[:space:]]*WaylandEnable[[:space:]]*=[[:space:]]*false' "$(gdm_file)" &&
-                die "GDM has Wayland turned off; TailRemote needs a Wayland session"
+                die "GDM has Wayland turned off; Farview needs a Wayland session"
             if [ -z "$session" ]; then
                 session="$(sed -n 's/^Session=//p' "$R/var/lib/AccountsService/users/$user" 2>/dev/null | head -n 1)"
                 if [ -z "$session" ]; then
@@ -362,8 +362,8 @@ cmd_enable() {
     say
     usage | sed -n '/^What you give up:/,$p'
     say
-    say "The host must start with your session:  systemctl --user enable tailremote-host.service"
-    say "Turn this off with:  sudo tailremote-boot-login disable"
+    say "The host must start with your session:  systemctl --user enable farview-host.service"
+    say "Turn this off with:  sudo farview-boot-login disable"
 }
 
 cmd_status() {
@@ -439,7 +439,7 @@ cmd_watchdog() {
     user="$(conf_get USER)"; uid="$(conf_get UID)"; method="$(conf_get METHOD)"
     home="$(passwd_entry "$user" | cut -d: -f6)"
     if [ -n "$R" ]; then
-        limit="${TAILREMOTE_BOOT_POLLS:-}"
+        limit="${FARVIEW_BOOT_POLLS:-}"
     fi
     while :; do
         find_session "$uid"; rc=$?
@@ -456,7 +456,7 @@ cmd_watchdog() {
     local rt="$R/run/user/$uid"
     if timeout "$lock_timeout" runuser -u "$user" -- env \
             "HOME=$home" "XDG_RUNTIME_DIR=$rt" "DBUS_SESSION_BUS_ADDRESS=unix:path=$rt/bus" \
-            "TAILREMOTE_BOOT_ROOT=$R" "$SELF" guard "$method" "$SID" &&
+            "FARVIEW_BOOT_ROOT=$R" "$SELF" guard "$method" "$SID" &&
         [ -f "$rt/$STAMP" ]; then
         mark_done
         log "session $SID is locked"
@@ -492,16 +492,16 @@ try_lock() { # method session-id
             [ "$(screensaver "${a[@]}" GetActive)" = "b true" ] ;;
         wlroots)
             local sock name
-            systemctl --user is-active --quiet tailremote-boot-swaylock.service && return 0
+            systemctl --user is-active --quiet farview-boot-swaylock.service && return 0
             for sock in "$XDG_RUNTIME_DIR"/wayland-*; do
                 name="${sock##*/}"
                 [[ "$name" =~ ^wayland-[0-9]+$ ]] || continue
                 # swaylock -f returns only once the screen is locked. It runs
                 # under the user's service manager so it outlives this script.
-                systemd-run --user --quiet --collect --unit=tailremote-boot-swaylock \
+                systemd-run --user --quiet --collect --unit=farview-boot-swaylock \
                     --property=Type=forking "--setenv=WAYLAND_DISPLAY=$name" \
                     "$(command -v swaylock)" -f &&
-                systemctl --user is-active --quiet tailremote-boot-swaylock.service &&
+                systemctl --user is-active --quiet farview-boot-swaylock.service &&
                 return 0
             done
             return 1 ;;
@@ -515,7 +515,7 @@ cmd_guard() {
     [ -n "${XDG_RUNTIME_DIR:-}" ] || die "no runtime directory"
     local stamp="$XDG_RUNTIME_DIR/$STAMP"
     rm -f "$stamp"
-    [ -z "$R" ] || tries="${TAILREMOTE_BOOT_TRIES:-$tries}"
+    [ -z "$R" ] || tries="${FARVIEW_BOOT_TRIES:-$tries}"
     for ((i = 0; i < tries; i++)); do
         if try_lock "$method" "$sid"; then
             printf 'locked\n' >"$stamp"

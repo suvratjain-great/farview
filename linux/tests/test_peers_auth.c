@@ -206,7 +206,7 @@ int main(void) {
     assert(dir != NULL);
     char settings_path[512];
     snprintf(settings_path, sizeof(settings_path), "%s/settings.json", dir);
-    assert(setenv("TAILREMOTE_SETTINGS_PATH", settings_path, 1) == 0);
+    assert(setenv("FARVIEW_SETTINGS_PATH", settings_path, 1) == 0);
 
     tr_wol_cached_peer_t cached;
     memset(&cached, 0, sizeof(cached));
@@ -284,7 +284,7 @@ int main(void) {
     snprintf(req, sizeof(req),
              "GET /api/peers HTTP/1.1\r\n"
              "Host: 127.0.0.1:%u\r\n"
-             "X-TailRemote-Local: %s\r\n"
+             "X-Farview-Local: %s\r\n"
              "Connection: close\r\n\r\n",
              (unsigned)main_port, host->local_key);
     snprintf(host->ts.peers[254].last_seen, sizeof(host->ts.peers[254].last_seen), "first");
@@ -314,7 +314,7 @@ int main(void) {
     assert(atomic_load(&probe_count) == 1);
     char manual[1024];
     snprintf(manual, sizeof(manual), "GET /api/peers?refresh=1 HTTP/1.1\r\n"
-        "Host: 127.0.0.1:%u\r\nX-TailRemote-Local: %s\r\nConnection: close\r\n\r\n",
+        "Host: 127.0.0.1:%u\r\nX-Farview-Local: %s\r\nConnection: close\r\n\r\n",
         (unsigned)main_port, host->local_key);
     warm_start = precise_ms();
     assert(send_http(main_port, manual).status == 200);
@@ -464,7 +464,7 @@ int main(void) {
     /* 8. A password is only accepted over an encrypted or local path */
     tailhttp_req_t unlock_req;
     memset(&unlock_req, 0, sizeof(unlock_req));
-    unsetenv("TAILREMOTE_ALLOW_PLAINTEXT_UNLOCK");
+    unsetenv("FARVIEW_ALLOW_PLAINTEXT_UNLOCK");
     snprintf(unlock_req.peer_ip, sizeof(unlock_req.peer_ip), "192.168.1.20");
     assert(!tr_host_unlock_transport_ok(host, NULL, &unlock_req, true));
     assert(tr_host_unlock_transport_ok(host, NULL, &unlock_req, false));
@@ -473,9 +473,9 @@ int main(void) {
     snprintf(unlock_req.peer_ip, sizeof(unlock_req.peer_ip), "127.0.0.1");
     assert(tr_host_unlock_transport_ok(host, NULL, &unlock_req, true));
     snprintf(unlock_req.peer_ip, sizeof(unlock_req.peer_ip), "192.168.1.20");
-    assert(setenv("TAILREMOTE_ALLOW_PLAINTEXT_UNLOCK", "1", 1) == 0);
+    assert(setenv("FARVIEW_ALLOW_PLAINTEXT_UNLOCK", "1", 1) == 0);
     assert(tr_host_unlock_transport_ok(host, NULL, &unlock_req, true));
-    unsetenv("TAILREMOTE_ALLOW_PLAINTEXT_UNLOCK");
+    unsetenv("FARVIEW_ALLOW_PLAINTEXT_UNLOCK");
 
     /* 9. Nothing reaches the desktop while a boot-time lock is unconfirmed */
     char boot_root[640], boot_path[768];
@@ -483,9 +483,9 @@ int main(void) {
     assert(mkdir(boot_root, 0700) == 0);
     snprintf(boot_path, sizeof(boot_path), "%s/etc", boot_root);
     assert(mkdir(boot_path, 0700) == 0);
-    snprintf(boot_path, sizeof(boot_path), "%s/etc/tailremote", boot_root);
+    snprintf(boot_path, sizeof(boot_path), "%s/etc/farview", boot_root);
     assert(mkdir(boot_path, 0700) == 0);
-    snprintf(boot_path, sizeof(boot_path), "%s/etc/tailremote/boot-login.conf", boot_root);
+    snprintf(boot_path, sizeof(boot_path), "%s/etc/farview/boot-login.conf", boot_root);
     FILE *conf = fopen(boot_path, "w");
     assert(conf != NULL);
     fprintf(conf, "UID=%u\n", (unsigned)getuid());
@@ -568,7 +568,7 @@ int main(void) {
     (void)unlink(wol_path);
     (void)unlink(settings_path);
     (void)rmdir(dir);
-    unsetenv("TAILREMOTE_SETTINGS_PATH");
+    unsetenv("FARVIEW_SETTINGS_PATH");
 
     printf("test_peers_auth: PASS\n");
     return 0;

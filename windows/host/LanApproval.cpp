@@ -6,7 +6,7 @@
 
 namespace tv::lan {
 namespace {
-constexpr const wchar_t* kKey = L"SOFTWARE\\TailRemote\\Direct";
+constexpr const wchar_t* kKey = L"SOFTWARE\\Farview\\Direct";
 constexpr const wchar_t* kValue = L"Allowed";
 }  // namespace
 
@@ -41,8 +41,8 @@ bool requestApproval() {
     wchar_t self[1024];
     const DWORD n = GetModuleFileNameW(nullptr, self, ARRAYSIZE(self));
     if (!n || n >= ARRAYSIZE(self)) return false;
-    // The CLI and the panel both live next to TailRemote.exe.
-    const std::wstring exe = fs::join(fs::parentPath(self), L"TailRemote.exe");
+    // The CLI and the panel both live next to Farview.exe.
+    const std::wstring exe = fs::join(fs::parentPath(self), L"Farview.exe");
     if (!fs::exists(exe)) return false;
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     SHELLEXECUTEINFOW info{sizeof(info)};

@@ -245,6 +245,16 @@ body.view-mode {
     transform: rotate(360deg);
   }
 }
+.aboutLink {
+  order: 1;
+  font-size: 11.5px;
+  color: rgba(244, 244, 245, 0.55);
+}
+#panelContent .aboutLink {
+  display: block;
+  margin-top: 12px;
+  text-align: center;
+}
 #connectionTitle {
   font-size: 15.5px;
   font-weight: 560;
