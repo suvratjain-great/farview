@@ -27,6 +27,21 @@ An alternate launcher is supported with `--host C:\absolute\path\tailremote-http
 The tests require Python 3 and the existing Windows build dependencies; no pip
 packages, browser, clipboard changes, capture sessions, or production port are used.
 
+## Media path through both processes
+
+`rtc-proxy-host.exe` (same CMake option) serves a page from a listener in
+`TailRemoteNet.exe` and answers its WebRTC offer through the tailrtc API carried
+over the pipes, then sends video, audio and data channel traffic:
+
+```powershell
+ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=30 -frames:v 90 -c:v libx264 -profile:v baseline -x264-params keyint=30:aud=1:repeat-headers=1 -f h264 video.h264
+.\rtc-proxy-host.exe video.h264 <this PC's LAN address> 10
+```
+
+Open the printed address in a browser; the run prints `PASS` or `FAIL` with what
+the browser received. Press Enter to end it. It is not part of the product and
+accepts any offer on a loopback port while it runs.
+
 ## Coverage
 
 The unittest cases cover fragmented and lowercase headers; sequential Keep-Alive

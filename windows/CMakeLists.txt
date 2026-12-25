@@ -244,6 +244,12 @@ if(TAILREMOTE_HTTP_TESTS)
   target_include_directories(tailremote-http-test PRIVATE host)
   target_link_libraries(tailremote-http-test PRIVATE netsandbox host)
   add_dependencies(tailremote-http-test TailRemoteNet)
+
+  # Media path through the two processes, with a browser as the peer.
+  add_executable(rtc-proxy-host ../tests/windows/rtc-proxy-host.cpp ../tests/windows/sandbox_advisory.cpp)
+  target_include_directories(rtc-proxy-host PRIVATE host)
+  target_link_libraries(rtc-proxy-host PRIVATE netsandbox host)
+  add_dependencies(rtc-proxy-host TailRemoteNet)
 endif()
 
 option(TAILREMOTE_BUILD_TESTS "Build Windows unit tests" OFF)
