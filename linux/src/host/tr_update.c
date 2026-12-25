@@ -213,10 +213,37 @@ static bool normalize_sha256_hex(const char *raw, char out[65]) {
     return true;
 }
 
+static const char *configured_feed_url(void) {
+    const char *url = getenv("TAILREMOTE_UPDATE_URL");
+    if (!url || !url[0]) url = TR_UPDATE_DEFAULT_URL;
+    if (!tr_update_is_safe_url(url)) return NULL;
+    if (strncmp(url, "https://", 8) == 0) return url;
+    /* Plain HTTP only from this machine. */
+    static const char *const k_loopback[] = { "http://127.0.0.1", "http://localhost" };
+    for (size_t i = 0; i < sizeof(k_loopback) / sizeof(k_loopback[0]); ++i) {
+        size_t n = strlen(k_loopback[i]);
+        if (strncmp(url, k_loopback[i], n) == 0 && (url[n] == ':' || url[n] == '/')) return url;
+    }
+    return NULL;
+}
+
+bool tr_update_feed_configured(void) {
+    return configured_feed_url() != NULL;
+}
+
 static bool is_trusted_pkg_url(const char *url) {
-    if (!tr_update_is_safe_url(url)) return false;
-    return strncmp(url, "https://github.com/LewisOrton/tailremote/releases/download/", 59) == 0 ||
-           strncmp(url, "https://dl.tailremote.com/releases/", 35) == 0;
+    const char *feed = configured_feed_url();
+    if (!feed || !tr_update_is_safe_url(url) || strncmp(url, "https://", 8) != 0) return false;
+    if (strstr(url, "/../") || strstr(url, "/./") || strchr(url, '%') || strchr(url, '#')) {
+        return false;
+    }
+    const char *host = strstr(feed, "://") + 3;
+    size_t host_len = strcspn(host, "?#");
+    size_t dir_len = 0;
+    for (size_t i = 0; i < host_len; ++i) {
+        if (host[i] == '/') dir_len = i + 1;
+    }
+    return dir_len > 0 && strncmp(url + 8, host, dir_len) == 0;
 }
 
 static bool is_deb_platform(const char *platform_key) {
@@ -382,9 +409,6 @@ bool tr_update_parse_manifest_for_platform(const char *json, size_t json_len,
     const char *rel_url = tr_jv_str(tr_jv_get(root, "releaseUrl"), NULL);
     if (rel_url && tr_update_is_safe_url(rel_url)) {
         snprintf(out->release_url, sizeof(out->release_url), "%s", rel_url);
-    } else {
-        snprintf(out->release_url, sizeof(out->release_url),
-                 "https://github.com/LewisOrton/tailremote/releases/tag/v%s", norm_ver);
     }
 
     if (tr_jv_is_obj(linux_plat)) {
@@ -435,50 +459,39 @@ bool tr_update_format_command_for_platform(const char *latest_version, const cha
     const char *plat = platform_key;
     bool is_deb = is_deb_platform(plat);
 
-    char url_buf[320];
-    if (pkg_url && is_trusted_pkg_url(pkg_url)) {
-        snprintf(url_buf, sizeof(url_buf), "%s", pkg_url);
-    } else if (is_deb) {
-        const char *deb_arch = strcmp(plat, "linux-deb-arm64") == 0 ? "arm64" : "amd64";
-        snprintf(url_buf, sizeof(url_buf),
-                 "https://github.com/LewisOrton/tailremote/releases/download/v%s/tailremote_%s_%s.deb",
-                 norm_ver, norm_ver, deb_arch);
-    } else {
-        snprintf(url_buf, sizeof(url_buf),
-                 "https://github.com/LewisOrton/tailremote/releases/download/v%s/tailremote-%s-1-x86_64.pkg.tar.zst",
-                 norm_ver, norm_ver);
-    }
-
+    /* Nothing is installed without a package from the feed and its checksum. */
     char sha_norm[65];
-    char sha_clause[144] = { 0 };
-    if (sha256 && normalize_sha256_hex(sha256, sha_norm)) {
-        snprintf(sha_clause, sizeof(sha_clause),
-                 "printf '%%s  %%s\\n' '%s' \"$f\" | sha256sum -c - && ",
-                 sha_norm);
+    if (!pkg_url || !is_trusted_pkg_url(pkg_url) || !sha256 ||
+        !normalize_sha256_hex(sha256, sha_norm)) {
+        return false;
     }
+    char sha_clause[144];
+    snprintf(sha_clause, sizeof(sha_clause),
+             "printf '%%s  %%s\\n' '%s' \"$f\" | sha256sum -c - && ",
+             sha_norm);
 
     int n = 0;
     if (is_deb) {
         const char *deb_arch = strcmp(plat, "linux-deb-arm64") == 0 ? "arm64" : "amd64";
         n = snprintf(out, cap,
                      "d=$(mktemp -d) && (trap 'rm -rf \"$d\"' EXIT; "
-                     "f=\"$d/tailremote-%s-%s.deb\"; curl -fsSL -o \"$f\" '%s' && "
+                     "f=\"$d/tailremote-%s-%s.deb\"; curl -fsSL --proto '=https' --proto-redir '=https' -o \"$f\" '%s' && "
                      "%ssudo apt-get install -y \"$f\" && "
                      "systemctl --user daemon-reload && "
                      "(! systemctl --user is-enabled --quiet tailremote-host.service || "
                      "systemctl --user reenable tailremote-host.service) && "
                      "systemctl --user restart tailremote-host.service)",
-                     norm_ver, deb_arch, url_buf, sha_clause);
+                     norm_ver, deb_arch, pkg_url, sha_clause);
     } else {
         n = snprintf(out, cap,
                      "d=$(mktemp -d) && (trap 'rm -rf \"$d\"' EXIT; "
-                     "f=\"$d/tailremote-%s-1-x86_64.pkg.tar.zst\"; curl -fsSL -o \"$f\" '%s' && "
+                     "f=\"$d/tailremote-%s-1-x86_64.pkg.tar.zst\"; curl -fsSL --proto '=https' --proto-redir '=https' -o \"$f\" '%s' && "
                      "%ssudo pacman -U \"$f\" && "
                      "systemctl --user daemon-reload && "
                      "(! systemctl --user is-enabled --quiet tailremote-host.service || "
                      "systemctl --user reenable tailremote-host.service) && "
                      "systemctl --user restart tailremote-host.service)",
-                     norm_ver, url_buf, sha_clause);
+                     norm_ver, pkg_url, sha_clause);
     }
     return n > 0 && (size_t)n < cap;
 }
@@ -576,11 +589,8 @@ bool tr_update_fetch(const char *current_version, const atomic_bool *stop_flag,
     if (!out || !current_version || !current_version[0]) return false;
     if (stop_flag && atomic_load(stop_flag)) return false;
 
-    const char *url = getenv("TAILREMOTE_UPDATE_URL");
-    if (!url || !url[0]) {
-        url = TR_UPDATE_DEFAULT_URL;
-    }
-    if (!tr_update_is_safe_url(url)) return false;
+    const char *url = configured_feed_url();
+    if (!url) return false;
 
     char ua[96];
     snprintf(ua, sizeof(ua), "TailRemote-Updater/%s", current_version);

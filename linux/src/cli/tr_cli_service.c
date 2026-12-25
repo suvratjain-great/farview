@@ -17,7 +17,7 @@
 #include <unistd.h>
 
 #ifndef TAILREMOTE_VERSION
-#define TAILREMOTE_VERSION "2.0.0"
+#define TAILREMOTE_VERSION "2.5.0"
 #endif
 
 static const char *const k_service_name = "tailremote-host.service";
@@ -364,6 +364,12 @@ int tr_cli_cmd_update(int argc, char **argv) {
         return tr_cli_fail(msg);
     }
 
+    if (!tr_update_feed_configured()) {
+        printf("Updates are off: this build has no update server. Install new packages by hand,\n"
+               "or set TAILREMOTE_UPDATE_URL to your own HTTPS latest.json.\n");
+        return 0;
+    }
+
     tr_update_info_t info;
     if (!tr_update_fetch(TAILREMOTE_VERSION, NULL, &info)) {
         return tr_cli_fail("Could not check for updates.");
@@ -386,7 +392,7 @@ int tr_cli_cmd_update(int argc, char **argv) {
         if (has_cmd) {
             printf("Command:  %s\n", cmd);
         } else {
-            printf("Note:     Automatic updates are not available on this distribution. Download the latest release from GitHub.\n");
+            printf("Note:     This update cannot be installed automatically. Install the package by hand.\n");
         }
         return 0;
     }
@@ -394,10 +400,9 @@ int tr_cli_cmd_update(int argc, char **argv) {
     if (!has_cmd) {
         char msg[512];
         snprintf(msg, sizeof(msg),
-                 "Automatic updates are not available on this distribution. Download v%s from %s",
-                 info.latest,
-                 info.release_url[0] ? info.release_url
-                                     : "https://github.com/LewisOrton/tailremote/releases");
+                 "v%s cannot be installed automatically. Install the package by hand%s%s",
+                 info.latest, info.release_url[0] ? " from " : ".",
+                 info.release_url);
         return tr_cli_fail(msg);
     }
 

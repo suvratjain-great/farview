@@ -9,7 +9,13 @@
 extern "C" {
 #endif
 
-#define TR_UPDATE_DEFAULT_URL "https://updates.tailremote.com/latest.json"
+/*
+ * No update feed is built in, so nothing is contacted unless the person sets
+ * TAILREMOTE_UPDATE_URL. The feed must be HTTPS (plain HTTP only on loopback),
+ * and packages must be HTTPS, under the feed's own host and directory, with a
+ * SHA-256.
+ */
+#define TR_UPDATE_DEFAULT_URL ""
 
 typedef struct {
     bool available;
@@ -26,6 +32,9 @@ bool tr_update_semver_is_newer(const char *remote, const char *local);
 
 /* Return true if url is a safe http(s) URL without whitespace or shell metacharacters. */
 bool tr_update_is_safe_url(const char *url);
+
+/* True when an acceptable update feed is set. */
+bool tr_update_feed_configured(void);
 
 /* Return the manifest platform key for the current Linux distribution and architecture, or NULL if unsupported. */
 const char *tr_update_platform_key(void);
