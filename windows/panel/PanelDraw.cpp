@@ -22,7 +22,8 @@ static void drawControl(int id) {
                                  : id == DirectSubtitle || id == NoInterface ? fmtSmall.Get()
                                                                                         : fmtRegular.Get();
         bool isErrHint = (id == HintLabel && model.url.empty() && !model.networkError.empty()) ||
-                         (id == DirectSubtitle && !model.directError.empty());
+                         // The active subtitle is the "unencrypted" warning.
+                         (id == DirectSubtitle && (model.directEnabled || !model.directError.empty()));
         COLORREF col = id == HostLabel || id == DirectTitle ? ink
                        : isErrHint                                                         ? warnOrange
                                                                                            : muted;

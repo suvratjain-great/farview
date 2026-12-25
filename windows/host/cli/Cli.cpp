@@ -88,9 +88,9 @@ void printHelp() {
         "  tailremote status                  Show host status, URL, displays, and online peers\n"
         "  tailremote url                     Print this device's HTTPS remote desktop URL\n"
         "  tailremote update                  Check for updates and install if available\n"
-        "  tailremote direct on [--port N]    Enable Direct Network (LAN / VPN) listener\n"
+        "  tailremote direct on [--port N]    Enable unencrypted LAN / VPN listener\n"
         "  tailremote direct off              Disable Direct Network listener\n"
-        "  tailremote direct rotate-token     Generate a new Direct Network passcode\n"
+        "  tailremote direct rotate-token     Generate a new Direct Network access code\n"
         "  tailremote display add [--width W] [--height H] [--hidpi]\n"
         "                                     Create or resize the virtual display\n"
         "  tailremote display remove          Remove the virtual display\n"
@@ -190,6 +190,12 @@ std::optional<int> intFlag(const std::string& name, const std::vector<std::strin
     return std::nullopt;
 }
 
+void printDirectWarning() {
+    std::fputs("Warning:  Direct Network is unencrypted HTTP. Use it only on networks you trust.\n"
+               "          On the local network, Windows must have the connection marked Private.\n",
+               stdout);
+}
+
 int runDirect(const std::vector<std::string>& args) {
     if (args.size() < 3) {
         return fail("Usage: tailremote direct on [--port N] | off | rotate-token");
@@ -242,6 +248,7 @@ int runDirect(const std::vector<std::string>& args) {
         }
         std::fprintf(stdout, "Direct:   %s (port %d; starts on next `tailremote start`)\n",
                      cfg.enabled ? "enabled" : "disabled", cfg.port);
+        if (cfg.enabled) printDirectWarning();
         if (cfg.enabled && !cfg.token.empty()) {
             auto ifaces = listDirectInterfaces();
             if (!ifaces.empty()) {
@@ -264,6 +271,7 @@ int runDirect(const std::vector<std::string>& args) {
     bool enabled = parsed.root().boolean("enabled", false);
     int port = parsed.root().i32("port", int(DirectConfig::kDefaultPort));
     std::fprintf(stdout, "Direct:   %s (port %d)\n", enabled ? "enabled" : "disabled", port);
+    if (enabled) printDirectWarning();
     if (enabled && parsed["urls"].isArray() && parsed["urls"].size() > 0) {
         std::fputs("URLs:\n", stdout);
         parsed["urls"].forEachArray([](JsonVal u) {

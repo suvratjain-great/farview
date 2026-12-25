@@ -566,6 +566,7 @@ void render(bool forceLayout) {
     if (model.directEnabled != c.directEnabled) {
         c.directEnabled = model.directEnabled;
         invalidateControl(DirToggle);
+        invalidateControl(DirectSubtitle);
     }
 
     const bool tsActive = !model.url.empty() && model.networkError.empty();
