@@ -2,6 +2,7 @@ import { api, readStorage, writeStorage } from './api.js';
 import { setAudioOffer } from './codec.js';
 import { resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
 import { installDisplaySwitcher } from './display-switcher.js';
+import { createHostProbe } from './host-probe.js';
 import { initLanguage, onLanguageChange, t } from './i18n.js';
 import { createZoom, createDesktopView } from './zoom.js';
 import { installInput } from './input.js';
@@ -70,6 +71,18 @@ function startViewer() {
   const toolbar = $('toolbar');
   const panel = $('panel');
   let host, display, prefs, input, panels, transfer, displaySwitcher, session, overlay, keyboardCapture;
+  // Set once the host probe has reloaded the page state, cleared when video plays again.
+  let probeReloaded = false;
+  const hostProbe = createHostProbe({
+    onRecovered: () => {
+      probeReloaded = true;
+      load();
+    },
+  });
+  const watchForHost = () => {
+    // The update flow does its own polling.
+    if (!overlay.hostUpdating) hostProbe.watch('reach', { afterOutage: probeReloaded });
+  };
   let hideTimer;
   let viewerHz = 60;
   let viewerHzPending = true;
@@ -305,6 +318,7 @@ function startViewer() {
   async function load() {
     const generation = beginSelection();
     panels?.closePanel();
+    hostProbe.stop();
     session.stopSession();
     display = null;
     syncCursorBaked();
@@ -312,7 +326,7 @@ function startViewer() {
     prefs = null;
     session.setSuppressAutoReconnect(true);
     try {
-      const status = await api('/api/status');
+      const status = await api('/api/status', 'GET', undefined, { signal: AbortSignal.timeout?.(15000) });
       if (!isSelectionCurrent(generation)) return;
       host = status;
       if (overlay.completedUpdateVersion && status.update?.current !== overlay.completedUpdateVersion) {
@@ -354,6 +368,8 @@ function startViewer() {
       const isPrereq = error.message === t('conn.needScreenPerm') || error.message === t('conn.displayGone');
       if (isPrereq) overlay.showConnection(error.message, true);
       else overlay.showConnection(t('conn.failed'), true, { context: 'Web Viewer status', error: error.detail || error.message || String(error) });
+      // Unreachable or still starting up (not a refusal): keep watching for it.
+      if (!isPrereq && (!error.status || error.status >= 500)) watchForHost();
     }
   }
 
@@ -501,6 +517,7 @@ function startViewer() {
     refreshSound,
     scheduleHide,
     onFirstFrame: () => {
+      probeReloaded = false;
       keyboardCapture?.onFirstFrame();
       if (!hasPlayedFirstFrame) {
         hasPlayedFirstFrame = true;
@@ -512,6 +529,8 @@ function startViewer() {
     },
     onDisplayChange: createDisplayConfigHandler,
     onSessionReady: applyViewerFps,
+    onGiveUp: watchForHost,
+    onDisplayGone: load,
     getInput: () => input,
     getTransfer: () => transfer,
     getOverlay: () => overlay,
@@ -524,6 +543,12 @@ function startViewer() {
     session,
     reveal,
     load,
+    onShowConnection: () => hostProbe.stop(),
+    onLocked: () => {
+      // Reconnecting now would only wipe a half-typed password.
+      session.setSuppressAutoReconnect(true);
+      hostProbe.watch('unlock', { afterOutage: probeReloaded });
+    },
   });
 
   $('revealBar').onclick = (e) => {
@@ -677,6 +702,10 @@ function startViewer() {
     // Set by the one-click shortcuts in client/.
     fullscreenOnClick: query.get('fullscreen') === '1',
   });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') hostProbe.wake();
+  });
+  window.addEventListener('online', () => hostProbe.wake());
   window.addEventListener('popstate', load);
   window.addEventListener('pagehide', () => {
     beginSelection();

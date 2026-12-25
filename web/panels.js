@@ -516,7 +516,7 @@ export function installPanels({
   return { closePanel, openDisplayPanel, refreshUpdate, setDataSaver };
 }
 
-export function initConnectionAuth({ showConnection, getHost, load }) {
+export function initConnectionAuth({ showConnection, getHost, load, onLocked }) {
   const authForm = $('authForm');
   const connection = $('connection');
   const syncAuthViewport = () => {
@@ -627,7 +627,7 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
   const unlockForm = $('unlockForm');
   const unlockInput = $('unlockInput');
   const showLocked = (canUnlock = getHost()?.canUnlock) => {
-    if (!canUnlock) { showConnection(t('conn.sessionLocked'), true); return; }
+    if (!canUnlock) { showConnection(t('conn.sessionLocked'), true); onLocked?.(); return; }
     showConnection(t('unlock.title'));
     unlockForm.classList.remove('invalid');
     unlockInput.removeAttribute('aria-invalid');
@@ -635,6 +635,7 @@ export function initConnectionAuth({ showConnection, getHost, load }) {
     $('unlockSubmit').disabled = false;
     unlockForm.hidden = false;
     setTimeout(() => unlockInput.focus(), 0);
+    onLocked?.();
   };
   unlockInput.oninput = () => {
     unlockForm.classList.remove('invalid');
