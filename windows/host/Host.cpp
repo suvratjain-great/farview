@@ -2,6 +2,8 @@
 #include "Host.h"
 #include "HostInternal.h"
 #include "NetPolicy.h"
+#include "LanApproval.h"
+#include "ServiceIdentity.h"
 #include "mdns/DirectMdns.h"
 #include "DisplayModes.h"
 #include "Firewall.h"
@@ -107,7 +109,16 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     } localKeyCleanup{persistLocalKey, state.localKey, localKeyOverride};
     state.web = std::move(web);
     state.enforceAccessPolicy = !test || (options && options->enforceAccessPolicy);
+    if (options && options->lanApproved) state.lanApproved = options->lanApproved;
+    else if (!test && runningAsSystem()) state.lanApproved = lan::approved;
     state.directCfg = test ? DirectConfig{} : loadDirectConfig();
+    // An approval lasts only while LAN mode stays on.
+    if (!test && !state.directCfg.enabled && runningAsSystem()) lan::setApproved(false);
+    if (state.directCfg.enabled && !state.lanApproved()) {
+        // settings.json alone cannot turn LAN mode on under the service.
+        state.directCfg.enabled = false;
+        state.directError = lan::kNeedsApproval;
+    }
     if (!test && state.directCfg.enabled && state.directCfg.token.empty()) {
         state.directCfg.token = generateDirectToken();
         if (!state.directCfg.token.empty()) saveDirectConfig(state.directCfg);
@@ -264,6 +275,8 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             return requestElevatedFirewallSync();
         };
         if (!next.enabled) {
+            // Turning it off also withdraws the approval.
+            if (persist && runningAsSystem()) lan::setApproved(false);
             if (persist && !saveDirectConfig(next, applyErr)) return false;
             if (directServer) directServer->stop();
             if (directThread.joinable()) directThread.join();
@@ -406,6 +419,8 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 next.token = generateDirectToken(&tokErr);
                 if (next.token.empty()) return replyError(res, tokErr.empty() ? "Failed to generate random token" : tokErr, 500);
             }
+            if (next.enabled && !state.lanApproved())
+                return replyError(res, lan::kNeedsApproval, 403);
             const bool revokeDirect = (!next.enabled && prev.enabled) || (next.token != prev.token);
             std::string applyErr;
             bool applied = false;

@@ -51,6 +51,8 @@ struct HostState {
     bool enforceAccessPolicy = false;
     // Whether an address is this machine's; empty asks Windows.
     std::function<bool(std::string_view)> ownAddress;
+    // Whether LAN mode may run (LanApproval.h).
+    std::function<bool()> lanApproved = [] { return true; };
     std::function<std::vector<Display>()> available;
 
     explicit HostState(std::wstring transferDir = {}) : transfer(std::move(transferDir)) {}

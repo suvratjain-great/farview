@@ -1,4 +1,6 @@
 #include "Service.h"
+#include "DirectNetwork.h"
+#include "LanApproval.h"
 #include "HostArgs.h"
 #include "SetupError.h"
 #include "media/DesktopSync.h"
@@ -465,6 +467,8 @@ int installService() {
     }
     if (!settings::preserveServiceUser())
         return static_cast<int>(packSetupError(SetupStage::ServiceConfig, ERROR_ACCESS_DENIED));
+    // LAN mode that was already on stays on when the service is first installed.
+    if (!lan::recorded()) lan::setApproved(loadDirectConfig().enabled);
     stopUserHost();
     ensureFirewallRules(exePath);
     std::wstring binPath = L"\"" + exePath + L"\" --service";
@@ -561,6 +565,7 @@ int uninstallService() {
             return static_cast<int>(packSetupError(SetupStage::ServiceRemove, err));
         }
     }
+    lan::forget();
     return 0;
 }
 

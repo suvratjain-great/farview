@@ -4,6 +4,7 @@
 #include "Firewall.h"
 #include "HostArgs.h"
 #include "Host.h"
+#include "LanApproval.h"
 #include "I18n.h"
 #include "Json.h"
 #include "Service.h"
@@ -389,6 +390,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     if (arg == L"--uninstall-service") return tv::uninstallService();
     if (arg == L"--start-service") return tv::startService();
     if (arg == L"--request-start-service") return tv::requestStartService();
+    // Started elevated by the panel or CLI; see LanApproval.h.
+    if (arg == L"--allow-direct") return tv::lan::setApproved(true) ? 0 : 1;
     if (tv::hostargs::ChildArgs child; tv::hostargs::parseChildArgs(arg, child)) {
         tv::allowHighTimerResolution();
         tv::setRemoteSasEvent(child.sasEvent);
