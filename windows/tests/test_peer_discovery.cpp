@@ -1,3 +1,4 @@
+#include "InProcessHttp.h"
 #include "HostInternal.h"
 #include "HttpClient.h"
 #include "SettingsStore.h"
@@ -57,7 +58,7 @@ int main(int argc, char** argv) {
     state.localKey = settings::generateLocalKey();
     state.net.authority = "fixture.ts.net:7443";
     state.net.peers = {node()};
-    http::Server server;
+    http::Server server{http::inProcessTransport()};
     state.port = server.bind_to_any_port("127.0.0.1");
     if (state.port <= 0) return 1;
     state.localHost = "127.0.0.1:" + std::to_string(state.port);

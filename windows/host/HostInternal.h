@@ -2,6 +2,7 @@
 #include "AuthRateLimiter.h"
 #include "DirectNetwork.h"
 #include "rtc/Session.h"
+#include "net/HostNetwork.h"
 #include "Tailnet.h"
 #include "transfer/Transfer.h"
 #include "TailHTTP.h"
@@ -53,6 +54,7 @@ struct HostState {
     std::function<bool(std::string_view)> ownAddress;
     // Whether LAN mode may run (LanApproval.h).
     std::function<bool()> lanApproved = [] { return true; };
+    HostNetwork* network = nullptr;
     std::function<std::vector<Display>()> available;
 
     explicit HostState(std::wstring transferDir = {}) : transfer(std::move(transferDir)) {}

@@ -5,6 +5,7 @@
 #include "HostArgs.h"
 #include "Host.h"
 #include "LanApproval.h"
+#include "net/HostNetwork.h"
 #include "I18n.h"
 #include "Json.h"
 #include "Service.h"
@@ -415,7 +416,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
         int result = 0;
         RoInitialize(RO_INIT_MULTITHREADED);
         std::string err;
-        if (!tv::serve(false, quitting, nullptr, nullptr, nullptr, &err)) {
+        if (!tv::serve(*tv::sandboxNetwork(), false, quitting, nullptr, nullptr, nullptr, &err)) {
             OutputDebugStringA(err.c_str());
             result = 1;
         }
@@ -471,7 +472,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
         host = std::thread([&]{
             RoInitialize(RO_INIT_MULTITHREADED);
             std::string err;
-            if (!tv::serve(false, quitting, nullptr, nullptr, nullptr, &err)) {
+            if (!tv::serve(*tv::sandboxNetwork(), false, quitting, nullptr, nullptr, nullptr, &err)) {
                 std::wstring text = tv::i18n::toWide(err);
                 OutputDebugStringW(text.c_str());
                 MessageBoxW(nullptr, text.c_str(), L"TailRemote", MB_ICONERROR);

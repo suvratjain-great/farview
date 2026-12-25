@@ -1,12 +1,14 @@
 #pragma once
-#include "ConnectionSlots.h"
-#include "SmallContainers.h"
+// The host's side of its HTTP servers: routes, handlers and replies. No socket
+// is read here. Requests arrive already parsed from a Transport; in the product
+// that is the sandboxed network process (net/NetSandbox.h).
+#include "net/HttpTypes.h"
 #include "../../shared/transfer_pacer.h"
 #include <winsock2.h>
 #include <atomic>
-#include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -33,19 +35,6 @@ private:
 
 TransferPacer& globalTransferPacer();
 
-using Fields = tv::FlatMap<std::string, std::string>;
-struct Request {
-    std::string method, path, segment, body, remote_addr;
-    int remote_port{};
-    uint64_t contentLength{};
-    Fields headers, params;
-    bool has_header(std::string_view key) const;
-    std::string get_header_value(std::string_view key) const;
-    bool has_param(const std::string& key) const { return params.contains(key); }
-    std::string get_param_value(const std::string& key) const;
-};
-using Sink = std::function<bool(const char*, size_t)>;
-using ContentReader = std::function<bool(const Sink&)>;
 struct Response {
     int status = 200;
     Fields headers;
@@ -64,13 +53,27 @@ struct Response {
     bool file(HANDLE handle, std::string type);
 };
 
+// One listening socket and the requests that arrive on it.
+class Transport {
+public:
+    virtual ~Transport() = default;
+    // Binds and listens. Returns the port, or -1. Nothing is dispatched before
+    // serve(). With `privatePeersOnly`, other addresses are refused unread.
+    virtual int listen(const std::string& address, int port, bool privatePeersOnly, Dispatch dispatch) = 0;
+    // Dispatches until stop(); returns once no request is in progress.
+    virtual void serve() = 0;
+    virtual void stop() = 0;
+    // Why listen() failed, if it knows.
+    virtual std::string error() const { return {}; }
+};
+
 class Server {
 public:
     enum class HandlerResponse { Handled, Unhandled };
     using Handler = std::function<void(const Request&, Response&)>;
     using StreamHandler = std::function<void(const Request&, Response&, const ContentReader&)>;
     using PreRoute = std::function<HandlerResponse(const Request&, Response&)>;
-    Server();
+    explicit Server(std::shared_ptr<Transport> transport);
     ~Server();
     bool wsaOk() const { return wsaOk_; }
     void Get(std::string path, Handler h) { routes.push_back({"GET", std::move(path), std::move(h), {}}); }
@@ -78,29 +81,23 @@ public:
     void Post(std::string path, Handler h) { routes.push_back({"POST", std::move(path), std::move(h), {}}); }
     void Post(std::string path, StreamHandler h) { routes.push_back({"POST", std::move(path), {}, std::move(h)}); }
     void set_pre_routing_handler(PreRoute h) { pre = std::move(h); }
-    // Connections from addresses the filter refuses are closed unread.
-    void set_accept_filter(std::function<bool(std::string_view)> f) { acceptFilter = std::move(f); }
+    void set_private_peers_only(bool only) { privatePeersOnly_ = only; }
     void mount(const std::wstring& path);
     int bind_to_any_port(const char* address) { return bind(address, 0); }
     bool bind_to_port(const char* address, int port) { return bind(address, port) > 0; }
-    void listen_after_bind();
+    std::string bind_error() const { return transport_->error(); }
+    void listen_after_bind() { transport_->serve(); }
     void stop();
 private:
     struct Route { std::string method, path; Handler handler; StreamHandler stream; };
     int bind(const char*, int);
-    void serve(SOCKET, uint64_t id, std::string, int);
-    void closeWorker(uint64_t id);
-    bool staticFile(const std::string&, Response&) const;
+    void dispatch(Request& req, Exchange& exchange);
+    const std::shared_ptr<Transport> transport_;
     std::wstring root;
     std::vector<Route> routes;
     PreRoute pre;
-    std::function<bool(std::string_view)> acceptFilter;
+    bool privatePeersOnly_ = false;
     bool wsaOk_ = false;
-    SOCKET listener = INVALID_SOCKET;
     std::atomic<bool> stopping_{false};
-    std::mutex mutex;
-    std::condition_variable done;
-    std::vector<std::pair<uint64_t, SOCKET>> workers;
-    ConnectionSlots slots;
 };
 } // namespace tv::http

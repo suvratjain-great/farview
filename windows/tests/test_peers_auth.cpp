@@ -1,3 +1,4 @@
+#include "InProcessHttp.h"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include "HostInternal.h"
@@ -143,7 +144,7 @@ int main() {
     std::atomic<bool> trustedProxy{true};
     state.tailscaleProxyVerifier = [&](int, int) { return trustedProxy.load(); };
 
-    http::Server mainSrv;
+    http::Server mainSrv{http::inProcessTransport()};
     CHECK(mainSrv.wsaOk());
     const int mainPort = mainSrv.bind_to_any_port("127.0.0.1");
     CHECK(mainPort > 0);
@@ -163,7 +164,7 @@ int main() {
         reply(res, doc);
     });
 
-    http::Server directSrv;
+    http::Server directSrv{http::inProcessTransport()};
     CHECK(directSrv.wsaOk());
     const int directPort = directSrv.bind_to_any_port("127.0.0.1");
     CHECK(directPort > 0);

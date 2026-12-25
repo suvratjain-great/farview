@@ -146,6 +146,20 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
             if (!exitAt.empty()) hostLine += " @ " + exitAt;
         }
         std::fprintf(stdout, "Host:     %s\n", hostLine.c_str());
+        status["networkProcess"].forEachArray([&](JsonVal p) {
+            std::string line = p.str("name") + ": ";
+            if (p.boolean("running", false)) {
+                line += "pid " + std::to_string(p.i64("pid", 0)) + ", account " + p.str("account") + ", integrity " +
+                        std::to_string(p.i64("integrity", 0)) + ", sandbox tier " + std::to_string(p.i64("sandboxTier", 0));
+                if (!p.boolean("enforced", false)) line += ", NOT ENFORCED";
+            } else {
+                line += "NOT RUNNING";
+                if (const auto error = p.str("lastError"); !error.empty()) line += " (" + error + ")";
+                hints.push_back("The sandboxed network process is not running; see net.log.");
+            }
+            if (const auto restarts = p.i64("restarts", 0)) line += ", restarts " + std::to_string(restarts);
+            std::fprintf(stdout, "Network:  %s\n", line.c_str());
+        });
     }
     std::fprintf(stdout, "Status:   %s\n", ready ? "Ready" : "Action required");
     std::fprintf(stdout, "URL:      %s\n", url.empty() ? "(unavailable)" : url.c_str());

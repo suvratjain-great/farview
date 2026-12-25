@@ -92,10 +92,13 @@ add_library(rtc STATIC
   ../shared/TailOpus.c
 )
 target_include_directories(rtc PRIVATE ../shared)
+# The tailrtc API only. Who implements it differs: the product passes it to the
+# sandboxed network process (netsandbox); tests link tailrtc itself.
+target_include_directories(rtc PUBLIC ../tailrtc/include)
 set_target_properties(rtc PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
 target_compile_definitions(rtc PUBLIC _WIN32_WINNT=0x0A00)
 target_compile_options(rtc PUBLIC /utf-8)
-target_link_libraries(rtc PUBLIC media tailrtc ws2_32 iphlpapi avrt
+target_link_libraries(rtc PUBLIC media ws2_32 iphlpapi avrt
   ole32 oleaut32 crypt32 bcrypt advapi32 shell32 user32 gdi32 shlwapi uuid mf mfplat mfuuid d3dcompiler dwmapi winmm wtsapi32)
 
 # Keep /Ob1 on hot per-frame / per-packet TUs; compile cold control-plane TUs with /Ob0 for size.
@@ -159,7 +162,36 @@ add_library(host STATIC
 )
 target_link_libraries(host PUBLIC rtc winhttp wtsapi32 wintrust version setupapi cfgmgr32 newdev windowscodecs powrprof)
 
+# The host's side of the sandboxed network process: launch, IPC and the tailrtc
+# API carried over it.
+add_library(netsandbox OBJECT
+  host/net/NetSandbox.cpp
+  host/net/RtcProxy.cpp
+  host/net/SandboxLaunch.cpp
+  host/net/NetLog.cpp
+)
+target_link_libraries(netsandbox PUBLIC host)
+
+# The network process: every byte from the network is parsed here, and nothing
+# else is linked in. It must not import user32 (win32k calls are forbidden to it).
+add_executable(TailRemoteNet WIN32
+  host/net/child/ChildMain.cpp
+  host/net/child/ChildHttp.cpp
+  host/net/child/ChildRtc.cpp
+  host/net/HttpFront.cpp
+  $<TARGET_OBJECTS:noeh_stubs>
+)
+tv_add_version_rc(TailRemoteNet "TailRemote network process" "TailRemoteNet" "TailRemoteNet.exe")
+target_include_directories(TailRemoteNet PRIVATE host host/net)
+target_compile_definitions(TailRemoteNet PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00)
+target_compile_options(TailRemoteNet PRIVATE /utf-8)
+if(MSVC)
+  target_link_options(TailRemoteNet PRIVATE $<$<NOT:$<CONFIG:Debug>>:/NODEFAULTLIB:libucrt.lib>)
+endif()
+target_link_libraries(TailRemoteNet PRIVATE tailrtc ws2_32 bcrypt advapi32 $<$<NOT:$<CONFIG:Debug>>:ucrt.lib>)
+
 add_executable(TailRemote WIN32
+  host/net/SandboxStrict.cpp
   host/Main.cpp
   Packaging/Icon.rc
   panel/Panel.cpp
@@ -183,7 +215,7 @@ add_executable(TailRemote WIN32
 )
 tv_add_version_rc(TailRemote "TailRemote" "TailRemote" "TailRemote.exe")
 target_include_directories(TailRemote PRIVATE host panel installer ../shared)
-target_link_libraries(TailRemote PRIVATE host comctl32 d2d1 dwrite uiautomationcore userenv)
+target_link_libraries(TailRemote PRIVATE netsandbox host comctl32 d2d1 dwrite uiautomationcore userenv)
 
 add_executable(tailremote-cli host/cli/CliMain.c)
 tv_add_version_rc(tailremote-cli "TailRemote CLI" "tailremote" "tailremote.com")
@@ -207,8 +239,11 @@ target_link_libraries(TailRemote.Setup PRIVATE kernel32 user32)
 
 option(TAILREMOTE_HTTP_TESTS "Build isolated raw TCP HTTP contract fixture" OFF)
 if(TAILREMOTE_HTTP_TESTS)
-  add_executable(tailremote-http-test ../tests/windows/http-test-host.cpp Packaging/Icon.rc)
-  target_link_libraries(tailremote-http-test PRIVATE host)
+  add_executable(tailremote-http-test ../tests/windows/http-test-host.cpp ../tests/windows/sandbox_advisory.cpp
+    Packaging/Icon.rc)
+  target_include_directories(tailremote-http-test PRIVATE host)
+  target_link_libraries(tailremote-http-test PRIVATE netsandbox host)
+  add_dependencies(tailremote-http-test TailRemoteNet)
 endif()
 
 option(TAILREMOTE_BUILD_TESTS "Build Windows unit tests" OFF)
@@ -258,7 +293,7 @@ if(TAILREMOTE_BUILD_TESTS)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_package_payload.py" $<TARGET_FILE:test_lzma_bcj>)
 
   add_executable(test_wake_on_lan tests/test_wake_on_lan.cpp)
-  target_link_libraries(test_wake_on_lan PRIVATE host)
+  target_link_libraries(test_wake_on_lan PRIVATE host tailrtc)
   add_test(NAME test_wake_on_lan COMMAND test_wake_on_lan)
 
   # Header-only security policy; also builds with any C++20 compiler.
@@ -271,7 +306,7 @@ if(TAILREMOTE_BUILD_TESTS)
   add_test(NAME test_net_wire COMMAND test_net_wire)
 
   add_executable(test_direct_network tests/test_direct_network.cpp)
-  target_link_libraries(test_direct_network PRIVATE host)
+  target_link_libraries(test_direct_network PRIVATE host tailrtc)
   add_test(NAME test_direct_network COMMAND test_direct_network)
 
   add_executable(test_input tests/test_input.cpp host/rtc/Input.cpp $<TARGET_OBJECTS:noeh_stubs>)
@@ -297,24 +332,26 @@ if(TAILREMOTE_BUILD_TESTS)
   add_test(NAME test_tailnet_serve COMMAND test_tailnet_serve)
 
   add_executable(test_session_bitrate tests/test_session_bitrate.cpp)
-  target_link_libraries(test_session_bitrate PRIVATE host)
+  target_link_libraries(test_session_bitrate PRIVATE host tailrtc)
   add_test(NAME test_session_bitrate COMMAND test_session_bitrate)
 
   add_executable(test_transfer_download tests/test_transfer_download.cpp)
-  target_link_libraries(test_transfer_download PRIVATE host)
+  target_link_libraries(test_transfer_download PRIVATE host tailrtc)
   add_test(NAME test_transfer_download COMMAND test_transfer_download)
 
   add_executable(test_privileged_boundaries tests/test_privileged_boundaries.cpp)
-  target_link_libraries(test_privileged_boundaries PRIVATE host)
+  target_link_libraries(test_privileged_boundaries PRIVATE host tailrtc)
   add_test(NAME test_privileged_boundaries COMMAND test_privileged_boundaries)
 
   add_executable(test_peers_auth tests/test_peers_auth.cpp)
-  target_link_libraries(test_peers_auth PRIVATE host)
+  target_link_libraries(test_peers_auth PRIVATE host tailrtc)
+  target_sources(test_peers_auth PRIVATE host/net/HttpFront.cpp)
   add_test(NAME test_peers_auth COMMAND test_peers_auth)
 
   add_executable(test_peer_discovery tests/test_peer_discovery.cpp host/Peer.cpp)
   target_compile_definitions(test_peer_discovery PRIVATE readTailnet=fixtureReadTailnet)
-  target_link_libraries(test_peer_discovery PRIVATE host)
+  target_link_libraries(test_peer_discovery PRIVATE host tailrtc)
+  target_sources(test_peer_discovery PRIVATE host/net/HttpFront.cpp)
   add_test(NAME test_peer_discovery COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_peer_discovery.py" $<TARGET_FILE:test_peer_discovery>)
   set_tests_properties(test_peer_discovery test_peers_auth PROPERTIES RESOURCE_LOCK peer_https)
