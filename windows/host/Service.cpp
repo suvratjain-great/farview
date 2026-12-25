@@ -1,4 +1,5 @@
 #include "Service.h"
+#include "HostArgs.h"
 #include "SetupError.h"
 #include "media/DesktopSync.h"
 #include "Firewall.h"
@@ -23,8 +24,6 @@ constexpr wchar_t kServiceDisplay[] = L"TailRemote Remote Unlock Service";
 constexpr wchar_t kServiceDesc[] = L"Allows TailRemote to stream and unlock the Windows lock screen and UAC prompts.";
 constexpr wchar_t kServiceDeps[] = L"Tcpip\0";
 static_assert(sizeof(kServiceDeps) == 7 * sizeof(wchar_t));
-constexpr wchar_t kStopEventName[] = L"Global\\TailRemote.ServiceStop";
-constexpr wchar_t kSasEventName[] = L"Global\\TailRemote.SendSAS";
 constexpr wchar_t kServiceDiagKey[] = L"SOFTWARE\\TailRemote\\ServiceDiag";
 
 struct ScHandle {
@@ -43,6 +42,8 @@ SERVICE_STATUS_HANDLE gStatusHandle = nullptr;
 SERVICE_STATUS gStatus{};
 HANDLE gServiceStop = nullptr;
 HANDLE gSessionEvent = nullptr;
+// Set once in the host child before it serves.
+std::wstring gRemoteSasEvent;
 
 void reportStatus(DWORD state, DWORD exitCode = NO_ERROR, DWORD waitHint = 0) {
     gStatus.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
@@ -86,7 +87,7 @@ void enablePrivilege(HANDLE token, const wchar_t* name) {
     AdjustTokenPrivileges(token, FALSE, &tp, sizeof(tp), nullptr, nullptr);
 }
 
-HANDLE launchHostInSession(DWORD sessionId) {
+HANDLE launchHostInSession(DWORD sessionId, const std::wstring& childArgs) {
     WinHandle processToken;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES, &processToken.h))
         return nullptr;
@@ -101,7 +102,7 @@ HANDLE launchHostInSession(DWORD sessionId) {
         return nullptr;
 
     std::wstring dir = executableDirectory();
-    std::wstring cmd = L"\"" + fs::join(dir, L"TailRemote.exe") + L"\" --host";
+    std::wstring cmd = L"\"" + fs::join(dir, L"TailRemote.exe") + L"\" " + childArgs;
     wchar_t desktop[] = L"winsta0\\default";
     STARTUPINFOW si{};
     si.cb = sizeof(si);
@@ -178,14 +179,21 @@ bool ensureSoftwareSasPolicy() {
         REG_DWORD, &desired, sizeof(desired)) == ERROR_SUCCESS;
 }
 
-HANDLE createSystemOnlyEvent(const wchar_t* name) {
+std::wstring randomEventName(std::wstring_view prefix) {
+    const std::string nonce = settings::generateLocalKey();
+    if (nonce.size() != hostargs::kEventNonceHexLen) return {};
+    return std::wstring(prefix) + std::wstring(nonce.begin(), nonce.end());
+}
+
+HANDLE createSystemOnlyEvent(const std::wstring& name, bool manualReset) {
+    if (name.empty()) return nullptr;
     PSECURITY_DESCRIPTOR sd = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
             L"D:P(A;;GA;;;SY)", SDDL_REVISION_1, &sd, nullptr)) {
         return nullptr;
     }
     SECURITY_ATTRIBUTES sa{sizeof(sa), sd, FALSE};
-    HANDLE h = CreateEventW(&sa, FALSE, FALSE, name);
+    HANDLE h = CreateEventW(&sa, manualReset ? TRUE : FALSE, FALSE, name.c_str());
     const DWORD err = GetLastError();
     LocalFree(sd);
     if (h && err == ERROR_ALREADY_EXISTS) {
@@ -212,17 +220,23 @@ VOID WINAPI serviceMain(DWORD, LPWSTR*) {
 
     WinHandle stopEvt{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     WinHandle sessEvt{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
-    WinHandle childStopEvt{CreateEventW(nullptr, TRUE, FALSE, kStopEventName)};
+    hostargs::ChildArgs childArgs;
+    childArgs.stopEvent = randomEventName(hostargs::kStopEventPrefix);
+    WinHandle childStopEvt{createSystemOnlyEvent(childArgs.stopEvent, true)};
     gServiceStop = stopEvt;
     gSessionEvent = sessEvt;
     if (!stopEvt || !sessEvt || !childStopEvt) {
-        reportStatus(SERVICE_STOPPED, GetLastError());
+        const DWORD error = GetLastError();
+        reportStatus(SERVICE_STOPPED, error ? error : ERROR_GEN_FAILURE);
         return;
     }
 
     reportStatus(SERVICE_RUNNING);
     ensureFirewallRules(fs::join(executableDirectory(), L"TailRemote.exe"));
-    WinHandle sasEvt{ensureSoftwareSasPolicy() ? createSystemOnlyEvent(kSasEventName) : nullptr};
+    const std::wstring sasName = randomEventName(hostargs::kSasEventPrefix);
+    WinHandle sasEvt{ensureSoftwareSasPolicy() ? createSystemOnlyEvent(sasName, false) : nullptr};
+    if (sasEvt) childArgs.sasEvent = sasName;
+    const std::wstring childCommand = hostargs::buildChildArgs(childArgs);
 
     HANDLE child = nullptr;
     DWORD childSession = 0xFFFFFFFF;
@@ -232,7 +246,7 @@ VOID WINAPI serviceMain(DWORD, LPWSTR*) {
         if (active != 0xFFFFFFFF && (!child || active != childSession)) {
             stopChild(child, childStopEvt);
             ResetEvent(childStopEvt);
-            child = launchHostInSession(active);
+            child = launchHostInSession(active, childCommand);
             childSession = child ? active : 0xFFFFFFFF;
         }
         HANDLE waits[4]{};
@@ -383,8 +397,13 @@ bool syncInputDesktop() {
     return syncThreadInputDesktop();
 }
 
+void setRemoteSasEvent(const std::wstring& name) {
+    gRemoteSasEvent = name;
+}
+
 bool triggerRemoteSas() {
-    WinHandle evt{OpenEventW(EVENT_MODIFY_STATE, FALSE, kSasEventName)};
+    if (gRemoteSasEvent.empty()) return false;
+    WinHandle evt{OpenEventW(EVENT_MODIFY_STATE, FALSE, gRemoteSasEvent.c_str())};
     if (!evt) return false;
     return SetEvent(evt) != FALSE;
 }

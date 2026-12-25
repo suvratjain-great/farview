@@ -3,6 +3,7 @@
 #include "AuthRateLimiter.h"
 #include "ConnectionSlots.h"
 #include "DirectToken.h"
+#include "HostArgs.h"
 #include "NetPolicy.h"
 #include <cstdio>
 #include <cstdlib>
@@ -197,7 +198,38 @@ static void testSlots() {
     }
 }
 
+static void testHostArgs() {
+    const std::wstring nonce(hostargs::kEventNonceHexLen, L'a');
+    hostargs::ChildArgs sent;
+    sent.stopEvent = std::wstring(hostargs::kStopEventPrefix) + nonce;
+    sent.sasEvent = std::wstring(hostargs::kSasEventPrefix) + nonce;
+
+    hostargs::ChildArgs got;
+    CHECK(hostargs::parseChildArgs(hostargs::buildChildArgs(sent), got));
+    CHECK(got.stopEvent == sent.stopEvent && got.sasEvent == sent.sasEvent);
+
+    // No SAS event when the service could not make one.
+    sent.sasEvent.clear();
+    CHECK(hostargs::parseChildArgs(hostargs::buildChildArgs(sent), got));
+    CHECK(got.stopEvent == sent.stopEvent && got.sasEvent.empty());
+
+    CHECK(hostargs::parseChildArgs(L"--host", got));
+    CHECK(got.stopEvent.empty() && got.sasEvent.empty());
+
+    CHECK(!hostargs::parseChildArgs(L"", got));
+    CHECK(!hostargs::parseChildArgs(L"--tray", got));
+    CHECK(!hostargs::parseChildArgs(L"--hostile", got));
+    CHECK(!hostargs::parseChildArgs(L"--host extra", got));
+    CHECK(!hostargs::parseChildArgs(L"--host --stop-event", got));
+    // The fixed names of older builds, which anyone could create first, are not accepted.
+    CHECK(!hostargs::parseChildArgs(L"--host --stop-event Global\\TailRemote.ServiceStop", got));
+    CHECK(!hostargs::parseChildArgs(L"--host --sas-event " + sent.stopEvent, got));
+    CHECK(!hostargs::isServiceEventName(std::wstring(hostargs::kStopEventPrefix) + std::wstring(64, L'G'),
+                                        hostargs::kStopEventPrefix));
+}
+
 int main() {
+    testHostArgs();
     testAddresses();
     testToken();
     testRateLimit();

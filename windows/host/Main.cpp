@@ -2,6 +2,7 @@
 #include "media/WgcTrayBridge.h"
 #include "cli/Cli.h"
 #include "Firewall.h"
+#include "HostArgs.h"
 #include "Host.h"
 #include "I18n.h"
 #include "Json.h"
@@ -12,6 +13,7 @@
 #include "VirtualDisplay.h"
 #include "WinFs.h"
 #include <windows.h>
+#include <aclapi.h>
 #include <objbase.h>
 #include <shellapi.h>
 #include <roapi.h>
@@ -75,6 +77,17 @@ bool isMutexPresent(const wchar_t* name) {
         return true;
     }
     return GetLastError() == ERROR_ACCESS_DENIED;
+}
+
+bool ownedBySystemOrAdministrators(HANDLE object) {
+    PSID owner = nullptr;
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (GetSecurityInfo(object, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION,
+                        &owner, nullptr, nullptr, nullptr, &sd) != ERROR_SUCCESS) return false;
+    const bool trusted = owner && (IsWellKnownSid(owner, WinLocalSystemSid) ||
+                                   IsWellKnownSid(owner, WinBuiltinAdministratorsSid));
+    LocalFree(sd);
+    return trusted;
 }
 
 bool isServiceHostRunning() {
@@ -376,12 +389,20 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     if (arg == L"--uninstall-service") return tv::uninstallService();
     if (arg == L"--start-service") return tv::startService();
     if (arg == L"--request-start-service") return tv::requestStartService();
-    if (arg == L"--host") {
+    if (tv::hostargs::ChildArgs child; tv::hostargs::parseChildArgs(arg, child)) {
         tv::allowHighTimerResolution();
+        tv::setRemoteSasEvent(child.sasEvent);
+        // Any local user can take this name first. Only another host, which runs as SYSTEM, is a
+        // reason to exit; the listening port stays exclusive either way.
         HANDLE single = CreateMutexW(nullptr, FALSE, L"Global\\TailRemote.Host");
-        if (!single) return 1;
-        if (GetLastError() == ERROR_ALREADY_EXISTS) { CloseHandle(single); return 0; }
-        HANDLE stopEvt = OpenEventW(SYNCHRONIZE, FALSE, L"Global\\TailRemote.ServiceStop");
+        const DWORD mutexError = GetLastError();
+        if (single && mutexError == ERROR_ALREADY_EXISTS && ownedBySystemOrAdministrators(single)) {
+            CloseHandle(single);
+            return 0;
+        }
+        HANDLE stopEvt = child.stopEvent.empty()
+            ? nullptr
+            : OpenEventW(SYNCHRONIZE, FALSE, child.stopEvent.c_str());
         std::thread watcher([stopEvt] {
             if (!stopEvt) return;
             WaitForSingleObject(stopEvt, INFINITE);
@@ -398,7 +419,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
         RoUninitialize();
         quitting = true;
         if (watcher.joinable()) watcher.detach();
-        CloseHandle(single);
+        if (single) CloseHandle(single);
         return result;
     }
 
