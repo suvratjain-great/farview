@@ -1,6 +1,6 @@
 #include "tailhttp_request_internal.h"
 
-static int64_t monotonic_ms(void) {
+int64_t tailhttp_monotonic_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
@@ -10,6 +10,11 @@ ssize_t tailhttp_recv_interruptible(tailhttp_conn_t *conn, void *buf, size_t len
     if (conn->srv && !atomic_load_explicit(&conn->srv->running, memory_order_relaxed)) {
         return -1;
     }
+    if (conn->deadline_ms) {
+        int64_t left = conn->deadline_ms - tailhttp_monotonic_ms();
+        if (left <= 0) return -1;
+        if (left < timeout_ms) timeout_ms = (int)left;
+    }
     for (;;) {
         ssize_t n = recv(conn->fd, buf, len, MSG_DONTWAIT);
         if (n >= 0) return n;
@@ -18,12 +23,12 @@ ssize_t tailhttp_recv_interruptible(tailhttp_conn_t *conn, void *buf, size_t len
         break;
     }
 
-    int64_t deadline_ms = monotonic_ms() + timeout_ms;
+    int64_t deadline_ms = tailhttp_monotonic_ms() + timeout_ms;
     for (;;) {
         if (conn->srv && !atomic_load_explicit(&conn->srv->running, memory_order_relaxed)) {
             return -1;
         }
-        int64_t rem_ms = deadline_ms - monotonic_ms();
+        int64_t rem_ms = deadline_ms - tailhttp_monotonic_ms();
         if (rem_ms <= 0) return -1;
         int slice = rem_ms > TAILHTTP_POLL_SLICE_MS ? TAILHTTP_POLL_SLICE_MS : (int)rem_ms;
         struct pollfd pfd;

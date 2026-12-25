@@ -44,6 +44,8 @@ typedef struct {
     tailhttp_handler_cb on_request;
     tailhttp_is_streaming_cb is_streaming;
     void *userdata;
+    /* Drop connections whose source is not loopback, RFC 1918, CGNAT or link-local. */
+    bool private_peers_only;
 } tailhttp_config_t;
 
 tailhttp_server_t *tailhttp_create(const tailhttp_config_t *cfg);
@@ -51,6 +53,12 @@ int tailhttp_start(tailhttp_server_t *srv);
 void tailhttp_stop(tailhttp_server_t *srv);
 void tailhttp_destroy(tailhttp_server_t *srv);
 uint16_t tailhttp_port(const tailhttp_server_t *srv);
+
+/* Call once the request on this connection has proven it may use the server.
+ * Authenticated connections are never evicted and have no request deadline. */
+void tailhttp_mark_authenticated(tailhttp_conn_t *conn);
+/* Local address the connection arrived on. */
+bool tailhttp_conn_local_ip(const tailhttp_conn_t *conn, char *out, size_t cap);
 
 const char *tailhttp_header(const tailhttp_req_t *req, const char *name);
 bool tailhttp_query_param(const tailhttp_req_t *req, const char *key, char *out, size_t out_cap);

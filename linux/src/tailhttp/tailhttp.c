@@ -1,5 +1,6 @@
 #include "tailhttp_request_internal.h"
 #include <limits.h>
+#include "util/tr_netaddr.h"
 typedef struct {
     char *buf;
     size_t len;
@@ -42,6 +43,111 @@ static int wait_for_request_bytes(tailhttp_conn_t *conn, int timeout_ms) {
     return 0;
 }
 
+static bool peer_is_loopback(const char *ip) {
+    return strncmp(ip, "127.", 4) == 0 || strcmp(ip, "::1") == 0;
+}
+
+/* conns_mu held. */
+static bool peer_is_trusted_locked(const tailhttp_server_t *srv, const char *ip) {
+    for (int i = 0; i < TAILHTTP_TRUSTED_PEERS; ++i) {
+        if (srv->trusted[i][0] && strcmp(srv->trusted[i], ip) == 0) return true;
+    }
+    return false;
+}
+
+/* conns_mu held. Oldest unauthenticated connection of the source holding the
+ * most of them, so a flood evicts itself and not a user who has signed in. */
+static tailhttp_conn_t *pick_victim_locked(tailhttp_server_t *srv) {
+    const int n = TAILHTTP_MAX_CONNS + TAILHTTP_EVICT_SLACK;
+    tailhttp_conn_t *victim = NULL;
+    int victim_load = 0;
+    for (int i = 0; i < n; ++i) {
+        tailhttp_conn_t *c = srv->conns[i];
+        if (!c || c->authed || c->evicted || peer_is_trusted_locked(srv, c->peer_ip)) continue;
+        int load = 0;
+        for (int j = 0; j < n; ++j) {
+            tailhttp_conn_t *o = srv->conns[j];
+            if (o && !o->authed && !o->evicted && strcmp(o->peer_ip, c->peer_ip) == 0) load++;
+        }
+        if (!victim || load > victim_load || (load == victim_load && c->seq < victim->seq)) {
+            victim = c;
+            victim_load = load;
+        }
+    }
+    return victim;
+}
+
+/* Reserves a slot for a new connection, evicting an unauthenticated one when
+ * full so that idle or slow peers cannot lock everyone else out. */
+static bool admit_connection(tailhttp_server_t *srv, tailhttp_conn_t *conn) {
+    const int n = TAILHTTP_MAX_CONNS + TAILHTTP_EVICT_SLACK;
+    bool admitted = false;
+    pthread_mutex_lock(&srv->conns_mu);
+    int live = 0, same_peer = 0, free_slot = -1;
+    for (int i = 0; i < n; ++i) {
+        tailhttp_conn_t *c = srv->conns[i];
+        if (!c) {
+            if (free_slot < 0) free_slot = i;
+            continue;
+        }
+        if (c->evicted) continue;
+        live++;
+        if (strcmp(c->peer_ip, conn->peer_ip) == 0) same_peer++;
+    }
+    bool room = peer_is_loopback(conn->peer_ip) || same_peer < TAILHTTP_MAX_CONNS_PER_PEER;
+    if (room && free_slot >= 0 && live >= TAILHTTP_MAX_CONNS) {
+        tailhttp_conn_t *victim = pick_victim_locked(srv);
+        if (victim) {
+            victim->evicted = true;
+            shutdown(victim->fd, SHUT_RDWR);
+        } else {
+            room = false;
+        }
+    }
+    if (room && free_slot >= 0) {
+        conn->seq = ++srv->next_seq;
+        srv->conns[free_slot] = conn;
+        admitted = true;
+    }
+    pthread_mutex_unlock(&srv->conns_mu);
+    return admitted;
+}
+
+/* Must run before close(conn->fd) so eviction never touches a reused fd. */
+static void release_connection(tailhttp_server_t *srv, tailhttp_conn_t *conn) {
+    pthread_mutex_lock(&srv->conns_mu);
+    for (int i = 0; i < TAILHTTP_MAX_CONNS + TAILHTTP_EVICT_SLACK; ++i) {
+        if (srv->conns[i] == conn) srv->conns[i] = NULL;
+    }
+    pthread_mutex_unlock(&srv->conns_mu);
+}
+
+void tailhttp_mark_authenticated(tailhttp_conn_t *conn) {
+    if (!conn) return;
+    conn->deadline_ms = 0;
+    tailhttp_server_t *srv = conn->srv;
+    if (!srv) return;
+    pthread_mutex_lock(&srv->conns_mu);
+    conn->authed = true;
+    if (!peer_is_loopback(conn->peer_ip) && !peer_is_trusted_locked(srv, conn->peer_ip)) {
+        snprintf(srv->trusted[srv->trusted_next], sizeof(srv->trusted[0]), "%s", conn->peer_ip);
+        srv->trusted_next = (srv->trusted_next + 1) % TAILHTTP_TRUSTED_PEERS;
+    }
+    pthread_mutex_unlock(&srv->conns_mu);
+}
+
+bool tailhttp_conn_local_ip(const tailhttp_conn_t *conn, char *out, size_t cap) {
+    if (!conn || !out || cap == 0) return false;
+    out[0] = '\0';
+    struct sockaddr_in addr;
+    socklen_t len = sizeof(addr);
+    if (getsockname(conn->fd, (struct sockaddr *)&addr, &len) != 0 ||
+        addr.sin_family != AF_INET) {
+        return false;
+    }
+    return inet_ntop(AF_INET, &addr.sin_addr, out, (socklen_t)cap) != NULL;
+}
+
 static void *conn_worker(void *arg) {
     tailhttp_conn_t *conn = (tailhttp_conn_t *)arg;
     tailhttp_server_t *srv = conn->srv;
@@ -62,7 +168,11 @@ static void *conn_worker(void *arg) {
     setsockopt(conn->fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
 
     int req_count = 0;
+    bool limited = !peer_is_loopback(conn->peer_ip);
     while (atomic_load_explicit(&srv->running, memory_order_relaxed)) {
+        /* authed is only written by this thread. */
+        conn->deadline_ms = (limited && !conn->authed)
+                                ? tailhttp_monotonic_ms() + TAILHTTP_UNAUTH_HEAD_MS : 0;
         if (conn->rx_pos >= conn->rx_len) {
             int idle_ms = (req_count == 0) ? TAILHTTP_INITIAL_IDLE_MS : TAILHTTP_KEEPALIVE_IDLE_MS;
             if (wait_for_request_bytes(conn, idle_ms) <= 0) {
@@ -95,6 +205,9 @@ static void *conn_worker(void *arg) {
         }
 
         req_count++;
+        if (conn->deadline_ms) {
+            conn->deadline_ms = tailhttp_monotonic_ms() + TAILHTTP_UNAUTH_BODY_MS;
+        }
         bool streaming = srv->is_streaming && srv->is_streaming(&req, srv->userdata);
         bool body_ok = true;
         if (!streaming && (req.chunked || req.content_length > 0)) {
@@ -134,7 +247,9 @@ static void *conn_worker(void *arg) {
     if (!conn->body_complete && conn->response_sent && !conn->send_failed) {
         shutdown(conn->fd, SHUT_WR);
     }
+    release_connection(srv, conn);
     close(conn->fd);
+    explicit_bzero(conn->rx_buf, conn->rx_cap);
     free(conn->rx_buf);
     free(conn);
     atomic_fetch_sub(&srv->active_conns, 1);
@@ -168,11 +283,6 @@ static void *accept_loop(void *arg) {
             int cfd = accept(srv->listen_fd, (struct sockaddr *)&ss, &slen);
             if (cfd < 0) continue;
 
-            if (atomic_load(&srv->active_conns) >= TAILHTTP_MAX_CONNS) {
-                close(cfd);
-                continue;
-            }
-
             tailhttp_conn_t *conn = (tailhttp_conn_t *)calloc(1, sizeof(*conn));
             if (!conn) {
                 close(cfd);
@@ -197,6 +307,15 @@ static void *accept_loop(void *arg) {
                 conn->peer_port = ntohs(s6->sin6_port);
             }
 
+            conn->peer_ip[sizeof(conn->peer_ip) - 1] = '\0';
+            if ((srv->private_peers_only && !tr_ip_is_private(conn->peer_ip)) ||
+                !admit_connection(srv, conn)) {
+                close(cfd);
+                free(conn->rx_buf);
+                free(conn);
+                continue;
+            }
+
             atomic_fetch_add(&srv->active_conns, 1);
             pthread_t th;
             pthread_attr_t attr;
@@ -213,6 +332,7 @@ static void *accept_loop(void *arg) {
             }
             if (pthread_create(&th, &attr, conn_worker, conn) != 0) {
                 atomic_fetch_sub(&srv->active_conns, 1);
+                release_connection(srv, conn);
                 close(cfd);
                 free(conn->rx_buf);
                 free(conn);
@@ -238,6 +358,8 @@ tailhttp_server_t *tailhttp_create(const tailhttp_config_t *cfg) {
     srv->userdata = cfg->userdata;
     atomic_init(&srv->running, false);
     atomic_init(&srv->active_conns, 0);
+    srv->private_peers_only = cfg->private_peers_only;
+    pthread_mutex_init(&srv->conns_mu, NULL);
     return srv;
 }
 
@@ -323,6 +445,7 @@ void tailhttp_stop(tailhttp_server_t *srv) {
 void tailhttp_destroy(tailhttp_server_t *srv) {
     if (!srv) return;
     tailhttp_stop(srv);
+    pthread_mutex_destroy(&srv->conns_mu);
     free(srv);
 }
 

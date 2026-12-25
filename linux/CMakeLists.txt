@@ -631,6 +631,18 @@ if(BUILD_TESTING)
   target_link_libraries(test_peers_auth PRIVATE tailhttp dl pthread)
   add_test(NAME test_peers_auth COMMAND test_peers_auth)
 
+  add_executable(test_tailhttp_hardening
+    tests/test_tailhttp_hardening.c
+    src/tr_json.c
+  )
+  target_include_directories(test_tailhttp_hardening PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  )
+  target_compile_definitions(test_tailhttp_hardening PRIVATE _GNU_SOURCE)
+  target_compile_options(test_tailhttp_hardening PRIVATE -Wall -Wextra -Werror)
+  target_link_libraries(test_tailhttp_hardening PRIVATE tailhttp pthread)
+  add_test(NAME test_tailhttp_hardening COMMAND test_tailhttp_hardening)
+
   add_executable(test_mdns
     tests/test_mdns.c
     src/mdns/tr_mdns.c

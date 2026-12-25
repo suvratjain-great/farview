@@ -21,7 +21,19 @@ struct tailhttp_conn {
     bool send_failed;
     bool is_head;
     tailhttp_server_t *srv;
+    /* Slot bookkeeping, guarded by srv->conns_mu (peer_ip is set before insert). */
+    uint64_t seq;
+    bool authed;
+    bool evicted;
+    /* Owned by the connection thread: monotonic ms, 0 = none. */
+    int64_t deadline_ms;
 };
+
+/* Connection limits. Loopback (the local Tailscale proxy) has no per-source cap. */
+#define TAILHTTP_MAX_CONNS          64
+#define TAILHTTP_EVICT_SLACK        16
+#define TAILHTTP_MAX_CONNS_PER_PEER 16
+#define TAILHTTP_TRUSTED_PEERS      16
 
 struct tailhttp_server {
     char bind_addr[64];
@@ -35,4 +47,10 @@ struct tailhttp_server {
     bool started;
     atomic_bool running;
     atomic_int active_conns;
+    bool private_peers_only;
+    pthread_mutex_t conns_mu;
+    tailhttp_conn_t *conns[TAILHTTP_MAX_CONNS + TAILHTTP_EVICT_SLACK];
+    char trusted[TAILHTTP_TRUSTED_PEERS][64];
+    unsigned trusted_next;
+    uint64_t next_seq;
 };
