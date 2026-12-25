@@ -318,6 +318,10 @@ if(FARVIEW_BUILD_TESTS)
   target_include_directories(test_net_wire PRIVATE host)
   add_test(NAME test_net_wire COMMAND test_net_wire)
 
+  add_executable(test_encoder_tuning tests/test_encoder_tuning.cpp)
+  target_include_directories(test_encoder_tuning PRIVATE host)
+  add_test(NAME test_encoder_tuning COMMAND test_encoder_tuning)
+
   add_executable(test_body_flow tests/test_body_flow.cpp)
   target_include_directories(test_body_flow PRIVATE host)
   add_test(NAME test_body_flow COMMAND test_body_flow)

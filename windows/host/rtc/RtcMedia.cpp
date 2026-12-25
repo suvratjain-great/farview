@@ -2,6 +2,7 @@
 #include "../media/MediaClock.h"
 #include "../media/CapturePolicy.h"
 #include "../media/DesktopSync.h"
+#include "../media/TuningStore.h"
 #include "media_clock.h"
 #include <roapi.h>
 #include <algorithm>
@@ -132,6 +133,7 @@ VideoPipeline::VideoPipeline(Display display,
                     suppressedPid != 0u ? bridgeRecovery.suppressedUntilMs : 0u);
             };
             auto attachEncoderCallback = [&](Encoder& enc, std::atomic_uint64_t& packetCount) {
+                if (const auto log = tuningLog.load()) log(enc.tuningReport());
                 enc.setPacketCallback([stats, &onPacket, &packetCount](const EncodedPacket& p) {
                     packetCount.fetch_add(1, std::memory_order_relaxed);
                     if (onPacket) onPacket(p, static_cast<uint32_t>(p.pts));
@@ -275,6 +277,7 @@ VideoPipeline::VideoPipeline(Display display,
                     int lastPacedFps = 0;
                     auto lastSent = std::chrono::steady_clock::time_point{};
                     auto next = std::chrono::steady_clock::now();
+                    auto switchesRead = next;
                     auto stillInterval = [&]() -> std::chrono::milliseconds {
                         static constexpr int kSettleIntervalsMs[6] = {35, 50, 70, 95, 120, 150};
                         if (settleRemaining > 0) {
@@ -309,6 +312,18 @@ VideoPipeline::VideoPipeline(Display display,
                         }
                         const bool kfPending = stats->forceKeyFrame.load(std::memory_order_relaxed);
                         const auto beforeCapture = std::chrono::steady_clock::now();
+                        // The encoder switches can change while a viewer is
+                        // connected; they take a new encoder to apply.
+                        if (encoder && beforeCapture - switchesRead >= std::chrono::seconds(1)) {
+                            switchesRead = beforeCapture;
+                            if (readEncoderTuning() != encoder->tuning()) {
+                                encoder.reset();
+                                encoderPackets.store(0, std::memory_order_release);
+                                encoderWatchdog.reset(false);
+                                failed.clear();
+                                stats->forceKeyFrame.store(true, std::memory_order_release);
+                            }
+                        }
                         const auto frameInterval = std::chrono::microseconds(1000000 / fps);
                         const int displayHz = currentDisplay.refreshRate > 0 ? currentDisplay.refreshRate : 60;
                         const bool nativeRate = (fps >= displayHz - 1);

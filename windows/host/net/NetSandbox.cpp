@@ -5,6 +5,7 @@
 #include "HostNetwork.h"
 #include "NetLog.h"
 #include "NetSandboxInternal.h"
+#include "../media/TuningStore.h"
 #include "PipeIo.h"
 #include "../ProtectedFs.h"
 #include "../ServiceIdentity.h"
@@ -602,5 +603,8 @@ private:
 }  // namespace tv::net
 
 namespace tv {
-std::shared_ptr<HostNetwork> sandboxNetwork() { return std::make_shared<net::SandboxNetwork>(); }
+std::shared_ptr<HostNetwork> sandboxNetwork() {
+    tuningLog.store([](const std::string& line) { netLog(line); });
+    return std::make_shared<net::SandboxNetwork>();
+}
 }  // namespace tv

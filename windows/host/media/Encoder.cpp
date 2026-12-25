@@ -1,4 +1,5 @@
 #include "Encoder.h"
+#include "TuningStore.h"
 #include <codecapi.h>
 #include <d3d10.h>
 #include <d3d11.h>
@@ -72,13 +73,13 @@ bool Encoder::requireHr(HRESULT hr, const char* op, std::string* err) {
     return formatHrErr(hr, op, err);
 }
 
-void Encoder::setCodecU32(ICodecAPI* api, const GUID& prop, UINT32 val) {
-    if (!api) return;
+HRESULT Encoder::setCodecU32(ICodecAPI* api, const GUID& prop, UINT32 val) {
+    if (!api) return E_NOINTERFACE;
     VARIANT v;
     VariantInit(&v);
     v.vt = VT_UI4;
     v.ulVal = val;
-    api->SetValue(&prop, &v);
+    return api->SetValue(&prop, &v);
 }
 
 std::vector<std::string> encoders(UINT /*vendor*/, VideoCodec codec) {
@@ -194,6 +195,9 @@ bool Encoder::open(ID3D11Device* device, const std::string& backend, int w, int 
     nvencVbr_ = false;
     const bool hevc = backend.starts_with("hevc_");
     hdr_ = hdr && hevc && !software_;
+    hevc_ = hevc;
+    tuning_ = readEncoderTuning();
+    refused_ = 0;
     if (!encodeDevice) encodeDevice = device;
     encodeDevice_ = encodeDevice;
     if (encodeDevice_) encodeDevice_->GetImmediateContext(&context_);
@@ -361,15 +365,18 @@ bool Encoder::open(ID3D11Device* device, const std::string& backend, int w, int 
         setCodecU32(codecApi_.Get(), CODECAPI_AVEncCommonMaxBitRate, 100000000u);
     } else if (nvencVbr_) {
         setCodecU32(codecApi_.Get(), CODECAPI_AVEncVideoMinQP, 20u);
-        setCodecU32(codecApi_.Get(), CODECAPI_AVEncCommonBufferSize, static_cast<UINT32>(std::max(1, bitrate / 2)));
+        setCodecU32(codecApi_.Get(), CODECAPI_AVEncCommonBufferSize, vbvBytes(tuning_, bitrate));
     } else {
-        setCodecU32(codecApi_.Get(), CODECAPI_AVEncCommonBufferSize, static_cast<UINT32>(std::max(1, bitrate / 2)));
+        setCodecU32(codecApi_.Get(), CODECAPI_AVEncCommonBufferSize, vbvBytes(tuning_, bitrate));
     }
     applyBitrate(targetBitrate_);
     setBool(codecApi_.Get(), CODECAPI_AVLowLatencyMode, true);
     setCodecU32(codecApi_.Get(), CODECAPI_AVEncMPVDefaultBPictureCount, 0);
-    setCodecU32(codecApi_.Get(), CODECAPI_AVEncMPVGOPSize, static_cast<UINT32>(hevc ? std::min(7200, fps_ * 240) : fps_ * 4));
-    setCodecU32(codecApi_.Get(), CODECAPI_AVEncCommonQualityVsSpeed, 50);
+    const HRESULT gopResult = setCodecU32(codecApi_.Get(), CODECAPI_AVEncMPVGOPSize, gopFrames(tuning_, hevc, fps_));
+    const HRESULT speedResult =
+        setCodecU32(codecApi_.Get(), CODECAPI_AVEncCommonQualityVsSpeed, qualityVsSpeed(tuning_));
+    if (tuning_.h264KeyframeSeconds && !hevc && FAILED(gopResult)) ++refused_;
+    if (tuning_.qualityVsSpeed >= 0 && FAILED(speedResult)) ++refused_;
 
     ComPtr<IMFMediaType> outType;
     if (!requireHr(MFCreateMediaType(&outType), "Create output media type", err) ||
@@ -449,8 +456,12 @@ bool Encoder::open(ID3D11Device* device, const std::string& backend, int w, int 
         setCodecU32(codecApi_.Get(), CODECAPI_AVEncCommonMaxBitRate, 100000000u);
     } else if (nvencVbr_) {
         setCodecU32(codecApi_.Get(), CODECAPI_AVEncVideoMinQP, 20u);
-        setCodecU32(codecApi_.Get(), CODECAPI_AVEncCommonBufferSize, static_cast<UINT32>(std::max(1, bitrate / 2)));
+        setCodecU32(codecApi_.Get(), CODECAPI_AVEncCommonBufferSize, vbvBytes(tuning_, bitrate));
     }
+    // A buffer size that was asked for is set on every encoder, and last.
+    if (tuning_.vbvMs &&
+        FAILED(setCodecU32(codecApi_.Get(), CODECAPI_AVEncCommonBufferSize, vbvBytes(tuning_, bitrate))))
+        ++refused_;
     setBool(codecApi_.Get(), CODECAPI_AVLowLatencyMode, true);
     applyBitrate(targetBitrate_);
 
@@ -472,6 +483,17 @@ void Encoder::applyBitrate(int bitrate) {
     if (!vbrRateControl_) {
         setCodecU32(codecApi_.Get(), CODECAPI_AVEncCommonMaxBitRate, static_cast<UINT32>(bitrate));
     }
+    // Keeps a buffer asked for in milliseconds that long as the bitrate moves.
+    if (tuning_.vbvMs) setCodecU32(codecApi_.Get(), CODECAPI_AVEncCommonBufferSize, vbvBytes(tuning_, bitrate));
+}
+
+std::string Encoder::tuningReport() const {
+    auto value = [](bool set, uint32_t number) { return set ? std::to_string(number) : std::string("default"); };
+    return std::string("encoder switches: codec=") + (hevc_ ? "h265" : "h264") +
+           " vbv=" + value(tuning_.vbvMs != 0, tuning_.vbvMs) +
+           " gop=" + (hevc_ ? std::string("n/a") : value(tuning_.h264KeyframeSeconds != 0, tuning_.h264KeyframeSeconds)) +
+           " speed=" + value(tuning_.qualityVsSpeed >= 0, uint32_t(tuning_.qualityVsSpeed)) +
+           " refused=" + std::to_string(refused_) + " (" + friendlyName_ + ")";
 }
 
 void Encoder::setPacketCallback(Packet callback) {

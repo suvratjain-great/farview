@@ -1,6 +1,7 @@
 #pragma once
 #include "Desktop.h"
 #include "EncoderSelection.h"
+#include "EncoderTuning.h"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -51,6 +52,10 @@ public:
     bool drain(unsigned timeoutMs = 250, std::string* err = nullptr);
     void setBitrate(int bitrate);
     const std::string& friendlyName() const { return friendlyName_; }
+    // The switches (EncoderTuning.h) this encoder was opened with, and a line for
+    // the log saying which of them it took.
+    const EncoderTuning& tuning() const { return tuning_; }
+    std::string tuningReport() const;
 
 private:
     friend struct EncoderTestAccess;
@@ -95,7 +100,8 @@ private:
     };
 
     static bool requireHr(HRESULT hr, const char* op, std::string* err);
-    static void setCodecU32(ICodecAPI* api, const GUID& prop, UINT32 val);
+    // The result is only looked at for a value that a switch changed.
+    static HRESULT setCodecU32(ICodecAPI* api, const GUID& prop, UINT32 val);
     static bool createDxgiSurfaceBuffer(ID3D11Texture2D* tex, ComPtr<IMFMediaBuffer>& buffer, std::string* err);
     static bool drainOutput(AsyncState& st, std::string* err, bool* producedOut = nullptr);
     static void recordAsyncError(AsyncState& st, HRESULT hr, const char* op);
@@ -163,6 +169,9 @@ private:
     bool hdr_ = false;
     bool vbrRateControl_ = false;
     bool nvencVbr_ = false;
+    bool hevc_ = false;
+    EncoderTuning tuning_;
+    int refused_ = 0;
 };
 
 std::vector<std::string> encoders(UINT vendor, VideoCodec codec = VideoCodec::H264);
