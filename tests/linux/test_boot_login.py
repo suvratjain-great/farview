@@ -230,6 +230,53 @@ class BootLoginTest(unittest.TestCase):
         r = self.run_script("enable", "--user", "kim", "--session", "plasma", ok=False)
         self.assertIn("already has automatic-login", r.stderr)
 
+    def test_disable_restores_a_greetd_file_without_a_final_newline(self):
+        self.dm("greetd.service")
+        conf = self.put("etc/greetd/config.toml", '[default_session]\ncommand = "agreety"')
+        self.run_script("enable", "--user", "kim", "--session", "sway")
+        self.assertIn("\n# BEGIN farview-boot-login\n", conf.read_text())
+        self.run_script("disable")
+        self.assertEqual(conf.read_text(), '[default_session]\ncommand = "agreety"\n')
+
+    def test_disable_keeps_the_guard_when_the_file_cannot_be_edited(self):
+        conf = self.setup_greetd()
+        self.run_script("enable", "--user", "kim", "--session", "sway")
+        sed = self.bin / "sed"
+        sed.write_text('#!/bin/bash\n[ "$1" = -i ] && exit 1\nexec /usr/bin/sed "$@"\n')
+        sed.chmod(0o755)
+        self.run_script("disable", ok=False)
+        self.assertIn("[initial_session]", conf.read_text())
+        self.assertTrue(self.path("etc/farview/boot-login.conf").exists())
+        self.assertTrue(self.path("etc/systemd/system/greetd.service.d").exists())
+
+    def lose_markers(self, conf):
+        conf.write_text("".join(l for l in conf.read_text().splitlines(True)
+                                if "farview-boot-login" not in l))
+
+    def test_autologin_that_lost_its_markers_is_never_left_unguarded(self):
+        for setup, args in ((self.setup_gdm, []), (self.setup_greetd, ["--session", "sway"])):
+            conf = setup()
+            original = conf.read_text()
+            self.run_script("enable", "--user", "kim", *args)
+            self.lose_markers(conf)
+            r = self.run_script("disable", ok=False)
+            self.assertIn("still logs kim in automatically", r.stderr)
+            self.assertTrue(self.path("etc/farview/boot-login.conf").exists())
+            # A boot that cannot lock must not open the desktop to viewers either.
+            self.flag("pwstate", "NP")
+            self.run_script("preflight")
+            self.assertFalse(self.done())
+            (self.state / "pwstate").unlink()
+            conf.write_text(original)
+            self.run_script("disable")
+
+    def test_kde_system_wide_passwordless_unlock_is_refused(self):
+        self.setup_sddm()
+        self.put("etc/xdg/kscreenlockerrc", "[Daemon]\nRequirePassword=false\n")
+        self.refused("--session", "plasma", why="without a password")
+        self.put("home/kim/.config/kscreenlockerrc", "[Daemon]\nRequirePassword=true\n")
+        self.run_script("enable", "--user", "kim", "--session", "plasma")
+
     # boot-time behaviour
     def test_preflight_arms_the_watchdog(self):
         conf = self.setup_gdm()

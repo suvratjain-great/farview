@@ -70,9 +70,17 @@ passwd_entry() { getent passwd "$1"; }
 
 kde_password_required() { # $1 = home directory
     local rc="$R$1/.config/kscreenlockerrc"
-    [ -f "$rc" ] || return 0
-    ! awk '/^\[/{d = ($0 == "[Daemon]")} d && /^RequirePassword[ \t]*=[ \t]*false/{found = 1}
-           END{exit !found}' "$rc"
+    # The user's own setting wins over the system-wide one.
+    local f value
+    for f in "$rc" "$R/etc/xdg/kscreenlockerrc"; do
+        [ -f "$f" ] || continue
+        value="$(awk '/^\[/{d = ($0 == "[Daemon]")} d && /^RequirePassword[ \t]*=/{
+                     sub(/^[^=]*=[ \t]*/, ""); v = $0} END{print v}' "$f")"
+        [ -n "$value" ] || continue
+        [[ "$value" != false* ]]
+        return
+    done
+    return 0
 }
 
 # Prints why the screen of user $1 could not be relied on to lock with method $2.
@@ -94,7 +102,7 @@ lock_problem() {
     case "$method" in
         gnome)
             command -v gnome-shell >/dev/null 2>&1 || { say "GNOME Shell is not installed"; return; }
-            if [ "$(runuser -u "$user" -- gsettings get org.gnome.desktop.lockdown disable-lock-screen 2>/dev/null)" = true ]; then
+            if [ "$(timeout 10 runuser -u "$user" -- gsettings get org.gnome.desktop.lockdown disable-lock-screen 2>/dev/null)" = true ]; then
                 say "GNOME's lock screen is disabled (org.gnome.desktop.lockdown disable-lock-screen)"
             fi
             ;;
@@ -135,9 +143,9 @@ session_file() { # $1 = session name, with or without .desktop
 
 # ------------------------------------------------------- display-manager files
 
-strip_block() { # $1 = file
-    [ -f "$1" ] && sed -i "/^$BEGIN\$/,/^$END\$/d" "$1"
-    return 0
+strip_block() { # $1 = file; fails if the block could not be taken out
+    [ -f "$1" ] || return 0
+    sed -i "/^$BEGIN\$/,/^$END\$/d" "$1" && ! grep -qF "$BEGIN" "$1"
 }
 
 remove_autologin() {
@@ -147,6 +155,43 @@ remove_autologin() {
     done
     rm -f "$SDDM_OURS" || ok=1
     return $ok
+}
+
+# True, naming the file, while USER would still be logged in automatically. Our
+# markers can be lost if something else rewrites the file, so look at settings.
+autologin_left() { # dm user
+    local f
+    [ -n "$2" ] || return 1
+    case "$1" in
+        gdm)
+            for f in "${GDM_FILES[@]}"; do
+                [ -f "$f" ] || continue
+                awk -v u="$2" '
+                    function val(s) { sub(/^[^=]*=[ \t]*/, "", s); sub(/[ \t\r]+$/, "", s); return s }
+                    function on(s) { s = tolower(s); return s == "true" || s == "1" }
+                    /^[ \t]*AutomaticLoginEnable[ \t]*=/ { ae = val($0) }
+                    /^[ \t]*AutomaticLogin[ \t]*=/ { a = val($0) }
+                    /^[ \t]*TimedLoginEnable[ \t]*=/ { te = val($0) }
+                    /^[ \t]*TimedLogin[ \t]*=/ { t = val($0) }
+                    END { exit !((on(ae) && a == u) || (on(te) && t == u)) }' "$f" &&
+                    { say "$f"; return 0; }
+            done ;;
+        sddm)
+            for f in "$R/etc/sddm.conf" "$R"/etc/sddm.conf.d/*.conf; do
+                [ -f "$f" ] || continue
+                awk -v u="$2" '/^\[/{a = ($0 == "[Autologin]")}
+                    a && /^[ \t]*User[ \t]*=/ { sub(/^[^=]*=[ \t]*/, ""); sub(/[ \t\r]+$/, "")
+                                                if ($0 == u) found = 1 }
+                    END { exit !found }' "$f" && { say "$f"; return 0; }
+            done ;;
+        greetd)
+            [ -f "$GREETD_FILE" ] || return 1
+            awk -v u="$2" '/^[ \t]*\[/{a = /\[initial_session\]/}
+                a && /^[ \t]*user[ \t]*=/ { sub(/^[^=]*=[ \t]*/, ""); gsub(/["\047 \t\r]/, "")
+                                            if ($0 == u) found = 1 }
+                END { exit !found }' "$GREETD_FILE" && { say "$GREETD_FILE"; return 0; } ;;
+    esac
+    return 1
 }
 
 gdm_file() {
@@ -200,6 +245,8 @@ write_autologin() { # dm user session-or-command
             printf '[Autologin]\nUser=%s\nSession=%s\nRelogin=false\n' "$2" "${3%.desktop}.desktop" >"$SDDM_OURS" &&
             chmod 644 "$SDDM_OURS" ;;
         greetd)
+            # The marker must start its own line, or it could never be removed.
+            [ -z "$(tail -c 1 "$GREETD_FILE")" ] || printf '\n' >>"$GREETD_FILE" || return 1
             printf '%s\n[initial_session]\ncommand = "%s"\nuser = "%s"\n%s\n' \
                 "$BEGIN" "$3" "$2" "$END" >>"$GREETD_FILE" ;;
     esac
@@ -249,7 +296,10 @@ remove_units() {
 cmd_disable() {
     require_root
     # The auto-login goes first: nothing else is removed while it remains.
-    remove_autologin || die "could not remove the automatic login; nothing else was changed"
+    remove_autologin || die "could not remove the automatic login; the boot lock stays in place"
+    local left
+    left="$(autologin_left "$(conf_get DM)" "$(conf_get USER)")" &&
+        die "$left still logs $(conf_get USER) in automatically; remove that setting, then run disable again (the boot lock stays until then)"
     systemctl stop "$WATCHDOG" >/dev/null 2>&1
     remove_units
     rm -f "$CONF" "$DONE"
@@ -363,6 +413,11 @@ cmd_enable() {
     usage | sed -n '/^What you give up:/,$p'
     say
     say "The host must start with your session:  systemctl --user enable farview-host.service"
+    if [ "$method" = wlroots ]; then
+        say "Sway, Hyprland and the like do not start enabled services by themselves. Also add"
+        say "  to the Sway config:      exec systemctl --user start farview-host.service"
+        say "  to the Hyprland config:  exec-once = systemctl --user start farview-host.service"
+    fi
     say "Turn this off with:  sudo farview-boot-login disable"
 }
 
@@ -394,14 +449,19 @@ cmd_preflight() {
     mkdir -p "$RUN" && chmod 755 "$RUN" && rm -f "$DONE" "$R/run/user/$uid/$STAMP" || return 1
     valid_name "$user" || return 1
     problem="$(lock_problem "$user" "$method")"
-    if [ -z "$problem" ] &&
-        ! { systemctl restart "$WATCHDOG" && systemctl is-active --quiet "$WATCHDOG"; }; then
-        problem="the lock watchdog did not start"
+    if ! { systemctl restart "$WATCHDOG" && systemctl is-active --quiet "$WATCHDOG"; }; then
+        problem="${problem:-the lock watchdog did not start}"
     fi
     if [ -n "$problem" ]; then
-        # With no auto-login every session needs a password, so nothing waits.
         remove_autologin || return 1
+        if autologin_left "$(conf_get DM)" "$user" >/dev/null; then
+            # Something rewrote the settings: keep the guard and keep viewers out.
+            log "could not remove the automatic login: $problem"
+            return 0
+        fi
+        # With no auto-login every session needs a password, so nothing waits.
         mark_done
+        systemctl stop "$WATCHDOG" >/dev/null 2>&1
         log "automatic login removed: $problem"
     fi
 }
@@ -442,6 +502,7 @@ cmd_watchdog() {
         limit="${FARVIEW_BOOT_POLLS:-}"
     fi
     while :; do
+        [ ! -e "$DONE" ] || return 0
         find_session "$uid"; rc=$?
         if [ $rc = 2 ]; then
             mark_done
