@@ -1,8 +1,10 @@
 // The tailrtc C API (tailrtc.h) as the host sees it: every call is a message to
 // the network process that made the request, and every callback is an event from
 // it, checked before it reaches the session.
+#include "NetLog.h"
 #include "NetSandboxInternal.h"
 #include "PipeIo.h"
+#include "../media/MediaClock.h"
 #include <cstring>
 
 namespace tv::net {
@@ -19,6 +21,15 @@ void invoke(Child& child, tailrtc_s& t, Callback callback) {
 }
 
 std::vector<uint8_t> oneByte(bool value) { return {uint8_t(value ? 1 : 0)}; }
+
+// A frame's RTP timestamp is its capture time on the 90 kHz media clock, so its
+// age when the encoder delivers it covers capture, colour conversion and encode.
+// Refreshes of an unchanged screen are stamped when they are made.
+void noteFrameAge(tailrtc_s& t, uint32_t rtp90k) {
+    const uint32_t now90k = uint32_t(tv::mediaNowNs() / 1000 * 9 / 100);
+    const int32_t age = int32_t(now90k - rtp90k);
+    if (age >= 0 && age < 90000 * 10) t.frameAge.add(uint64_t(age) * 100 / 9);
+}
 
 int negotiate(tailrtc_t* rtc, bool renegotiate, const char* sdp, const char* const* ips, size_t count, char* answer,
               size_t capacity) {
@@ -160,6 +171,10 @@ tailrtc_t* tailrtc_create(const tailrtc_config_t* config) {
 
 void tailrtc_destroy(tailrtc_t* rtc) {
     if (!rtc) return;
+    if (rtc->frameAge.count())
+        tv::netLog("video session " + std::to_string(rtc->id) + ": " + std::to_string(rtc->frameAge.count()) +
+               " frames encoded, " + std::to_string(rtc->framesRefused.load()) +
+               " not handed over; capture to encoder output " + rtc->frameAge.summary());
     {
         std::lock_guard lock(rtc->callbackMutex);
         rtc->closed = true;
@@ -238,21 +253,31 @@ int tailrtc_send_audio_packet(tailrtc_t* rtc, const uint8_t* opus_data, size_t l
 // Called on the encoder thread. A process that falls behind loses video frames,
 // never the encoder's time: everything up to the next key frame is dropped.
 int tailrtc_send_video_frame_ex(tailrtc_t* rtc, const tailrtc_video_frame_t* video) {
-    if (!rtc || !video || !video->data || !video->len || video->len > kMaxFromHost - 8 || video->is_avcc) return -1;
-    if (rtc->needKeyframe.load() && !video->is_keyframe) return 0;
+    if (!rtc || !video || !video->data || !video->len || video->len > kMaxFromHost - kVideoFrameHead || video->is_avcc)
+        return -1;
+    noteFrameAge(*rtc, video->rtp_timestamp_90khz);
+    if (rtc->needKeyframe.load() && !video->is_keyframe) {
+        rtc->framesRefused.fetch_add(1);
+        return 0;
+    }
     auto frame = makeFrame(Msg::MediaVideo, rtc->id, nullptr, 0);
-    frame.reserve(kFrameHeader + 8 + video->len);
-    frame.resize(kFrameHeader + 8);
-    store32(frame.data(), uint32_t(8 + video->len));
+    frame.reserve(kFrameHeader + kVideoFrameHead + video->len);
+    frame.resize(kFrameHeader + kVideoFrameHead);
+    store32(frame.data(), uint32_t(kVideoFrameHead + video->len));
     frame[kFrameHeader] = video->codec == TAILRTC_CODEC_H265 ? 1 : 0;
     frame[kFrameHeader + 1] = video->is_keyframe ? 1 : 0;
     store32(frame.data() + kFrameHeader + 4, video->rtp_timestamp_90khz);
+    // The performance counter is one clock for every process.
+    const uint64_t queued = tv::mediaNowNs();
+    store32(frame.data() + kFrameHeader + 8, uint32_t(queued));
+    store32(frame.data() + kFrameHeader + 12, uint32_t(queued >> 32));
     frame.insert(frame.end(), video->data, video->data + video->len);
     if (rtc->child->media.pushVideo(std::move(frame))) {
         rtc->needKeyframe.store(false);
         return 0;
     }
     rtc->needKeyframe.store(true);
+    rtc->framesRefused.fetch_add(1);
     if (rtc->config.on_request_keyframe) rtc->config.on_request_keyframe(rtc->config.user_data);
     return -1;
 }

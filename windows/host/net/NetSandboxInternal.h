@@ -2,6 +2,7 @@
 // Shared by net/NetSandbox.cpp (processes and requests) and net/RtcProxy.cpp
 // (the tailrtc API carried over the pipes). Everything that arrives from a
 // network process is treated as hostile.
+#include "Durations.h"
 #include "PipeWriter.h"
 #include "SandboxLaunch.h"
 #include "tailrtc.h"
@@ -76,6 +77,9 @@ struct tailrtc_s {
     std::atomic<bool> connected{false}, disconnected{false}, wantH265{false}, needKeyframe{false};
     std::mutex statsMutex;
     tv::net::RtcStats stats;
+    // For the line logged when the session ends.
+    tv::net::Durations frameAge;
+    std::atomic<uint64_t> framesRefused{0};
     // Event thread only.
     int channelOpens = 0;
     tv::net::RateLimit messages{4000, 8000}, bytes{4.0 * 1024 * 1024, 16.0 * 1024 * 1024}, keyframes{20, 40},

@@ -1,6 +1,8 @@
 // The network process's WebRTC side: tailrtc (STUN, DTLS, SRTP, SCTP, SDP),
 // driven by the host over the control and media pipes.
 #include <winsock2.h>
+#include "../Durations.h"
+#include "../../media/MediaClock.h"
 #include "Child.h"
 #include "tailrtc.h"
 #include <map>
@@ -13,6 +15,8 @@ namespace {
 struct Session {
     uint32_t id = 0;
     tailrtc_t* rtc = nullptr;
+    // Video frames: queued by the host until read here, then packetised.
+    net::Durations handoff, packetise;
     ~Session() {
         if (rtc) tailrtc_destroy(rtc);
     }
@@ -161,6 +165,10 @@ void rtcControl(net::Msg type, uint32_t id, net::Reader& r) {
             session = std::move(it->second);
             sessions.erase(it);
         }
+        if (session->handoff.count())
+            logLine("video session " + std::to_string(id) + ": " + std::to_string(session->handoff.count()) +
+                    " frames; host to network process " + session->handoff.summary() + "; packetising " +
+                    session->packetise.summary());
         return;  // Destroyed here, outside the lock.
     }
     const auto session = find(id);
@@ -213,19 +221,23 @@ void rtcMedia(net::Msg type, uint32_t id, const std::vector<uint8_t>& payload) {
         if (r.ok() && payload.size() > 4 && payload.size() - 4 <= net::kMaxAudioPayload)
             tailrtc_send_audio_packet(session->rtc, payload.data() + 4, payload.size() - 4, timestamp);
     } else if (type == net::Msg::MediaVideo) {
-        // codec, key, two reserved bytes, timestamp, then the access unit.
+        // See net::kVideoFrameHead.
         const uint8_t codec = r.u8();
         const bool key = r.boolean();
         r.u16();
         const uint32_t timestamp = r.u32();
-        if (!r.ok() || codec > 1 || payload.size() <= 8) return;
+        const uint64_t queued = r.u64();
+        if (!r.ok() || codec > 1 || payload.size() <= net::kVideoFrameHead) return;
+        const uint64_t arrived = mediaNowNs();
         tailrtc_video_frame_t frame{};
         frame.codec = codec ? TAILRTC_CODEC_H265 : TAILRTC_CODEC_H264;
-        frame.data = payload.data() + 8;
-        frame.len = payload.size() - 8;
+        frame.data = payload.data() + net::kVideoFrameHead;
+        frame.len = payload.size() - net::kVideoFrameHead;
         frame.rtp_timestamp_90khz = timestamp;
         frame.is_keyframe = key;
         tailrtc_send_video_frame_ex(session->rtc, &frame);
+        session->handoff.add(arrived > queued ? (arrived - queued) / 1000 : 0);
+        session->packetise.add((mediaNowNs() - arrived) / 1000);
     }
 }
 

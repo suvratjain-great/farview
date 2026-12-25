@@ -26,6 +26,9 @@ inline constexpr size_t kMaxEventFromNet = 300 * 1024;    // A 256 KiB data chan
 inline constexpr size_t kMaxFromHost = 16 * 1024 * 1024;  // A video key frame or a response.
 
 inline constexpr size_t kBodyChunk = 64 * 1024;
+// Before the access unit in MediaVideo: codec, key frame, two zero bytes, the RTP
+// timestamp and the host's clock in nanoseconds when it queued the frame.
+inline constexpr size_t kVideoFrameHead = 16;
 inline constexpr size_t kMaxFields = 256;  // Headers, and query parameters.
 inline constexpr size_t kMaxFieldBytes = 64 * 1024;
 inline constexpr size_t kMaxResponseBody = 8 * 1024 * 1024;
