@@ -1,6 +1,7 @@
 #include "Desktop.h"
 #include "CapturePolicy.h"
 #include "DesktopSync.h"
+#include "GpuPriority.h"
 #include "GraphicsCapture.h"
 #include "WgcTrayBridge.h"
 #include <d3d10.h>
@@ -491,6 +492,7 @@ bool Desktop::init(const Display& display, std::string* err, int targetWidth, in
     ComPtr<ID3D10Multithread> protection;
     if (!setHrError(context_.As(&protection), "D3D multithread protection", err)) return false;
     protection->SetMultithreadProtected(TRUE);
+    raiseGpuPriority(device_.Get());
     DXGI_MODE_ROTATION rotation = display.rotation;
     if (outputDevice_) {
         DXGI_OUTPUT_DESC desc{};

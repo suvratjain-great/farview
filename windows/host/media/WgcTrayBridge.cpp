@@ -1,5 +1,6 @@
 #include "WgcTrayBridge.h"
 #include "focus/TextFocusProbe.h"
+#include "GpuPriority.h"
 #include "GraphicsCapture.h"
 #include "TimerResolution.h"
 
@@ -193,6 +194,7 @@ bool serveCapture(HANDLE pipe, const StartRequest& request, Security& security, 
     ComPtr<ID3D10Multithread> protection;
     if (FAILED(context.As(&protection))) return false;
     protection->SetMultithreadProtected(TRUE);
+    raiseGpuPriority(device.Get());
     const bool hdr = request.hdr != 0;
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = request.width;
