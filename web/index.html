@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#09090b" />
-    <meta name="apple-itunes-app" content="app-id=6843180609" />
     <title>TailRemote</title>
     <link rel="manifest" href="/viewer.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -153,7 +152,7 @@
           <div id="connectionSub" class="connectionSub" hidden></div>
           <form id="authForm" class="authForm" hidden>
             <div class="authCode" role="group" aria-labelledby="connectionTitle">
-              <input id="authToken" type="text" aria-labelledby="connectionTitle" aria-describedby="connectionTitle authError" autocapitalize="characters" autocomplete="one-time-code" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="go" required />
+              <input id="authToken" type="text" aria-labelledby="connectionTitle" aria-describedby="connectionTitle authError" autocapitalize="off" autocomplete="one-time-code" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="go" required />
             </div>
             <p id="authError" class="authError" role="alert" hidden></p>
             <p id="authUnencrypted" class="authWarning" data-i18n="conn.unencrypted" hidden>This connection is not encrypted. Use it only on a network you trust.</p>
