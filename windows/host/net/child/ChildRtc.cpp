@@ -140,6 +140,15 @@ void offer(uint32_t id, net::Reader& r) {
 
 }  // namespace
 
+std::string rtcSelfTest() {
+    // Creating one exercises the socket options, key generation and certificate.
+    tailrtc_config_t config{};
+    tailrtc_t* probe = tailrtc_create(&config);
+    if (!probe) return "cannot create a media transport, error " + std::to_string(WSAGetLastError());
+    tailrtc_destroy(probe);
+    return {};
+}
+
 void rtcControl(net::Msg type, uint32_t id, net::Reader& r) {
     if (type == net::Msg::RtcCreate) return create(id, r);
     if (type == net::Msg::RtcOffer) return offer(id, r);

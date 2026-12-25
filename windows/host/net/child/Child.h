@@ -22,6 +22,9 @@ inline void sendEvent(net::Msg type, uint32_t id, const std::vector<uint8_t>& pa
 }
 void logLine(const std::string& text);
 
+// Why a media transport cannot be made here; empty when it can.
+std::string rtcSelfTest();
+
 void httpInit(const Pipes& pipes);
 void httpListen(uint32_t listener, net::Reader& r);
 void httpUnlisten(uint32_t listener);

@@ -399,7 +399,10 @@ bool launchSandbox(const std::wstring& exe, int tier, SandboxChild& out, std::st
     if (ResumeThread(thread.h) == DWORD(-1)) return failCode("ResumeThread");
 
     if (!readHello(out, error)) return false;
-    if (!out.hello.problem.empty()) return fail("network process: " + out.hello.problem);
+    if (!out.hello.problem.empty()) {
+        if (out.enforced) return fail("network process: " + out.hello.problem);
+        netLog("test fixture: ignoring that the network process " + out.hello.problem);
+    }
     if (out.hello.systemSid || out.hello.parentOpened) {
         const std::string problem = out.hello.systemSid ? "it runs as SYSTEM" : "it can open the host process";
         if (out.enforced) return fail("refusing to run the network process: " + problem);

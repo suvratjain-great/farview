@@ -80,6 +80,26 @@ void sendHello(DWORD hostPid, const std::string& problem) {
     sendEvent(net::Msg::Hello, 0, w.data());
 }
 
+// Whether this token can do the networking it is here for. A restriction that
+// breaks it shows up now, so the host can try the next sandbox tier, and not at
+// the first connection.
+std::string selfTest() {
+    for (const int type : {SOCK_STREAM, SOCK_DGRAM}) {
+        const std::string kind = type == SOCK_STREAM ? "TCP" : "UDP";
+        const SOCKET s = socket(AF_INET, type, 0);
+        if (s == INVALID_SOCKET) return "cannot create a " + kind + " socket, error " + std::to_string(WSAGetLastError());
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        const bool ok = !bind(s, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) &&
+                        (type != SOCK_STREAM || !listen(s, 1));
+        const int error = WSAGetLastError();
+        closesocket(s);
+        if (!ok) return "cannot use a " + kind + " socket, error " + std::to_string(error);
+    }
+    return rtcSelfTest();
+}
+
 int run(int argc, wchar_t** argv) {
     constexpr int kArguments = 6 + 2 * int(net::kMaxChannels);
     if (argc != kArguments || std::wcscmp(argv[1], L"net1") != 0) return 1;
@@ -100,8 +120,11 @@ int run(int argc, wchar_t** argv) {
 
     WSADATA data;
     const int wsa = WSAStartup(MAKEWORD(2, 2), &data);
-    sendHello(hostPid, wsa ? "WSAStartup failed, error " + std::to_string(wsa) : std::string());
-    if (wsa) return 1;
+    if (wsa) {
+        sendHello(hostPid, "WSAStartup failed, error " + std::to_string(wsa));
+        return 1;
+    }
+    sendHello(hostPid, selfTest());
     allowHighTimerResolution();
     httpInit(pipes);
 
