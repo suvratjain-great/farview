@@ -17,6 +17,18 @@ inline void allowHighTimerResolution() noexcept {
     SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof(state));
 }
 
+// Windows may run a process with no window in sight on efficiency cores at a
+// reduced clock ("EcoQoS"). Capture, encode and packet pacing ask not to be.
+// Its own call: Windows 10 refuses the timer flag above, and with it the whole
+// request.
+inline void preferFullSpeed() noexcept {
+    PROCESS_POWER_THROTTLING_STATE state{};
+    state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    state.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+    state.StateMask = 0;
+    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof(state));
+}
+
 class ScopedTimerResolution {
     UINT periodMs_ = 0;
 public:

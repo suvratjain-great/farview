@@ -141,9 +141,11 @@ int run(int argc, wchar_t** argv) {
     }
     sendHello(hostPid, selfTest());
     allowHighTimerResolution();
+    preferFullSpeed();
     httpInit(pipes);
 
     std::thread([pipe = pipes.media] {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
         net::FrameHeader frame;
         std::vector<uint8_t> payload;
         while (net::readFrame(pipe, net::kMaxFromHost, frame, payload)) rtcMedia(frame.type, frame.id, payload);

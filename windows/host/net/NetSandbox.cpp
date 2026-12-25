@@ -93,8 +93,17 @@ void Child::start() {
     lastFrameMs.store(GetTickCount64());
     const auto self = shared_from_this();
     std::thread([self] { self->control.run(self->process.control); }).detach();
-    std::thread([self] { self->media.run(self->process.media); }).detach();
-    std::thread([self] { self->readEvents(); }).detach();
+    // Media is one hop further from the wire than it was inside one process, and
+    // input from the screen: neither should queue behind ordinary work. The
+    // video thread that feeds the first runs at this priority too.
+    std::thread([self] {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+        self->media.run(self->process.media);
+    }).detach();
+    std::thread([self] {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+        self->readEvents();
+    }).detach();
 }
 
 void Child::die(const std::string& why) {

@@ -79,6 +79,7 @@ Session::Session(Rtc& rtc, Display display, int fps, int maxBitrate, bool showCu
         return;
     }
     allowHighTimerResolution();
+    preferFullSpeed();
     if (timeBeginPeriod(1) == TIMERR_NOERROR) {
         timerPeriodActive_ = true;
     }
