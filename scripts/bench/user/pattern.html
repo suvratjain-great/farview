@@ -1,0 +1,81 @@
+<!doctype html>
+<!-- Open on the HOST computer (the one being controlled), in any browser, and press F11.
+     It paints a counter that viewer-probe.js on the other computer reads back. -->
+<meta charset="utf-8">
+<title>Remote desktop test pattern</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; cursor: none; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+<canvas></canvas>
+<script>
+  const canvas = document.querySelector('canvas');
+  const g = canvas.getContext('2d', { alpha: false });
+  let frame = 0;
+  let key = 0;
+  let scrolling = false;
+  let scroll = 0;
+  let dirty = true;
+
+  const words = 'the quick brown fox jumps over the lazy dog 0123456789 () [] {} <> => != ';
+
+  function paint() {
+    const w = canvas.width;
+    const h = canvas.height;
+    const block = w / 40;
+    frame = (frame + 1) & 0xffff;
+    g.fillStyle = '#16181d';
+    g.fillRect(0, 0, w, h);
+    const line = Math.max(16, Math.round(h / 45));
+    g.font = `${Math.round(line * 0.8)}px monospace`;
+    g.fillStyle = '#d8dee9';
+    const first = Math.floor(scroll / line);
+    for (let i = 0; i * line < h + line; i++) {
+      const n = first + i;
+      const at = (n * 17) % words.length;
+      g.fillText(`${n}  ` + (words.slice(at) + words.repeat(3)).slice(0, 150), 10, i * line - (scroll % line) + block);
+    }
+    if (!scrolling) {
+      g.fillStyle = '#fff';
+      g.font = `${Math.round(h / 20)}px sans-serif`;
+      g.fillText('Test pattern: press F11 and leave this window in front.', w * 0.08, h * 0.5);
+    }
+    const check = (frame ^ (frame >> 8) ^ key ^ (key >> 8) ^ 0x5a) & 0xff;
+    const code = [[frame, 16], [key, 16], [check, 8]];
+    let x = 0;
+    for (const [value, bits] of code) {
+      for (let b = bits - 1; b >= 0; b--, x++) {
+        g.fillStyle = (value >> b) & 1 ? '#fff' : '#000';
+        g.fillRect(Math.floor(x * block), 0, Math.ceil(block), Math.ceil(block));
+      }
+    }
+  }
+
+  function resize() {
+    canvas.width = Math.round(innerWidth * devicePixelRatio);
+    canvas.height = Math.round(innerHeight * devicePixelRatio);
+    dirty = true;
+  }
+
+  addEventListener('resize', resize);
+  addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    if (e.code === 'KeyA') key = (key + 1) & 0xffff;
+    else if (e.code === 'KeyS') scrolling = true;
+    else if (e.code === 'KeyZ') scrolling = false;
+    else return;
+    e.preventDefault();
+    dirty = true;
+  });
+  // A still screen still changes twice a second, as a real desktop's clock and caret do.
+  setInterval(() => { dirty = true; }, 500);
+  resize();
+  requestAnimationFrame(function step() {
+    if (scrolling) scroll += 6;
+    if (scrolling || dirty) {
+      dirty = false;
+      paint();
+    }
+    requestAnimationFrame(step);
+  });
+</script>
