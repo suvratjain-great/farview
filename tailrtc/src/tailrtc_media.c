@@ -95,12 +95,19 @@ static int is_clean_lan_path(const tailrtc_t *rtc, uint64_t now_us)
     return (base_rtt < 15.0 && !is_path_impaired(rtc, now_us));
 }
 
+static void apply_loss_floor(tailrtc_t *rtc, uint64_t now_us)
+{
+    unsigned floor_10ms = tailrtc_loss_floor_10ms(&rtc->loss_floor, now_us);
+    atomic_store_explicit(&rtc->rtp_sender.playout_floor_10ms, floor_10ms, memory_order_relaxed);
+}
+
 void tailrtc_update_playout_delay(tailrtc_t *rtc, double rtt_ms)
 {
     if (!rtc) {
         return;
     }
     uint64_t now_us = tailrtc_now_us();
+    apply_loss_floor(rtc, now_us);
     if (atomic_load_explicit(&rtc->audio_enabled, memory_order_acquire) &&
         rtc->last_audio_send_us > 0 && now_us - rtc->last_audio_send_us <= 2000000ULL) {
         tailrtc_rtp_sender_set_playout_delay_bounds(&rtc->rtp_sender, 0u, 35u);
@@ -383,6 +390,9 @@ void tailrtc_handle_rtcp_packet(tailrtc_t *rtc, uint8_t *rx_buf, size_t len)
             }
         }
         if (ev.got_nack && ev.nack_seq_count > 0) {
+            tailrtc_loss_floor_on_loss(&rtc->loss_floor, now_us, rtc->packets_sent,
+                                       (uint32_t)ev.nack_seq_count);
+            apply_loss_floor(rtc, now_us);
             handle_nack_retransmissions(rtc, ev.nack_seqs, ev.nack_seq_count);
         }
         if (ev.got_twcc && ev.twcc_pkt && ev.twcc_len >= 20u) {
@@ -391,6 +401,12 @@ void tailrtc_handle_rtcp_packet(tailrtc_t *rtc, uint8_t *rx_buf, size_t len)
                 &rtc->bwe, ev.twcc_pkt, ev.twcc_len,
                 (int64_t)now_us, &new_bps);
             if (notify >= 0) {
+                /* Random loss alone can read as 40 ms of queue; a queue about to overflow reads far more. */
+                if (rtc->bwe.qdelay_ms >= 60.0 ||
+                    (rtc->bwe.bw_state == TAILRTC_BW_OVERUSE && rtc->bwe.qdelay_ms >= 30.0)) {
+                    tailrtc_loss_floor_on_queue(&rtc->loss_floor, now_us);
+                    apply_loss_floor(rtc, now_us);
+                }
                 tailrtc_mutex_lock(&rtc->stats_lock);
                 rtc->available_outgoing_bitrate_bps = rtc->bwe.target_bps;
                 rtc->target_bitrate_bps = rtc->bwe.target_bps;

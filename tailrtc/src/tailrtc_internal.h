@@ -285,6 +285,25 @@ int tailrtc_srtp_unprotect_rtp(tailrtc_srtp_t *srtp, uint8_t *buf, int *len_io);
 int tailrtc_srtp_protect_rtcp(tailrtc_srtp_t *srtp, uint8_t *buf, int *len_io, int max_cap);
 int tailrtc_srtp_unprotect_rtcp(tailrtc_srtp_t *srtp, uint8_t *buf, int *len_io);
 
+/* ---- Playout floor under random loss ---- */
+/* Asked for a minimum playout delay of zero, a browser shows each picture the moment
+ * it is decodable, so the pictures queued behind a retransmission arrive on screen in
+ * a clump and many are never seen. While a path that is not queueing loses packets
+ * steadily, the sender asks for a 10 ms minimum, which makes the browser pace them.
+ * On a congested path it does not: there the buffering this turns on costs far more
+ * delay than it smooths. Nor for occasional loss, where it only adds delay. */
+typedef struct tailrtc_loss_floor_s {
+    uint64_t window_start; /* packets sent when the current count began */
+    uint32_t lost;         /* packets asked for again since then */
+    uint64_t queued_us;    /* last time the path was seen queueing, 0 = never */
+    uint64_t until_us;     /* the floor applies before this time */
+} tailrtc_loss_floor_t;
+
+void tailrtc_loss_floor_on_queue(tailrtc_loss_floor_t *f, uint64_t now_us);
+void tailrtc_loss_floor_on_loss(tailrtc_loss_floor_t *f, uint64_t now_us,
+                                uint64_t packets_sent, uint32_t lost);
+unsigned tailrtc_loss_floor_10ms(const tailrtc_loss_floor_t *f, uint64_t now_us);
+
 /* ---- RTP / RTCP (RFC 6184 H.264, RFC 7798 H.265, RFC 4585 NACK, RFC 4588 RTX) ---- */
 typedef struct tailrtc_rtp_sender_s {
     uint32_t ssrc;
@@ -294,6 +313,7 @@ typedef struct tailrtc_rtp_sender_s {
     uint8_t twcc_ext_id;          /* 1..14 to emit RFC 8285 transport-wide-cc ext, 0 = disabled */
     uint16_t max_payload;         /* e.g. 1180 */
     atomic_uint playout_delay_packed; /* (min_10ms << 12) | max_10ms */
+    atomic_uint playout_floor_10ms;   /* lowest minimum to put on the wire */
     uint32_t packets_sent;
     uint32_t octets_sent;
     uint32_t last_rtp_ts;
@@ -576,6 +596,7 @@ struct tailrtc_s {
     uint64_t socket_stall_since_ms;
     uint64_t last_impairment_us;
     int playout_elevated;
+    tailrtc_loss_floor_t loss_floor;
     uint64_t last_audio_send_us;
     tailrtc_bwe_t bwe;
     tailrtc_rtp_hist_entry_t rtp_history[TAILRTC_HISTORY_SLOTS];
