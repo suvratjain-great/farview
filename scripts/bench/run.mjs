@@ -483,6 +483,15 @@ async function transferPhase(ctx) {
   }
 }
 
+// Runs the script people paste into their own viewer, to check that it works.
+async function userProbePhase(ctx) {
+  ctx.app.send('mode static');
+  await sleep(1500);
+  const source = fs.readFileSync(path.join(HERE, 'user', 'viewer-probe.js'), 'utf8');
+  const result = await ctx.page.eval(source, 180000);
+  for (const [key, value] of Object.entries(result || {})) ctx.m['userprobe.' + key] = value;
+}
+
 async function restartPhase(ctx, downtime) {
   const { page, app, m, build, env, label } = ctx;
   app.send('mode idle');
@@ -550,6 +559,7 @@ async function oneRun(tools, sway, link, build, profile, rep, scenarios, serial)
     if (scenarios.has('scroll')) await scrollPhase(ctx);
     if (scenarios.has('quality')) await qualityPhase(ctx);
     if (scenarios.has('files')) await transferPhase(ctx);
+    if (scenarios.has('userprobe')) await userProbePhase(ctx);
     if (scenarios.has('blackout')) {
       if (!args.short) await blackoutPhase(ctx, 3, profile, rep);
       await blackoutPhase(ctx, 12, profile, rep);
