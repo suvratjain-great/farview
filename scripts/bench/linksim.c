@@ -2,12 +2,13 @@
  * A small userspace link emulator, for kernels without sch_netem.
  *
  * Creates two TUN interfaces (fvh0 for the host side, fvv0 for the viewer side)
- * and forwards IP packets between them with one-way delay, jitter, random loss,
- * a rate limit and a drop-tail queue. The rate limit and queue apply to each
+ * and forwards IP packets between them with one-way delay, jitter, random or
+ * bursty loss, a rate limit and a drop-tail queue. The rate limit and queue apply to each
  * direction separately.
  *
- *   stdin   "set <delay_ms> <jitter_ms> <loss_pct> <rate_mbit> <queue_ms> <seed>"
- *           rate 0 means unlimited
+ *   stdin   "set <delay_ms> <jitter_ms> <loss_pct> <rate_mbit> <queue_ms> <seed> [burst]"
+ *           rate 0 means unlimited; burst is the mean number of packets lost in
+ *           a row (default 1: each packet is lost independently)
  *           "stats"
  *   stdout  "ready", "ok", "stats <h2v pkts> <lost> <overflow> <v2h pkts> <lost> <overflow>"
  *
@@ -44,9 +45,10 @@ struct dir {
     int64_t link_free_us, last_due_us;
     uint64_t rng;
     unsigned long pkts, lost, overflow;
+    int in_burst;
 };
 
-static double delay_ms = 0.5, jitter_ms, loss_pct, rate_mbit, queue_ms = 100;
+static double delay_ms = 0.5, jitter_ms, loss_pct, rate_mbit, queue_ms = 100, burst = 1;
 
 static int64_t now_us(void) {
     struct timespec ts;
@@ -59,6 +61,18 @@ static double frand(uint64_t *s) {
     *s ^= *s >> 7;
     *s ^= *s << 17;
     return (double)(*s % 1000000u) / 1000000.0;
+}
+
+/* Independent loss, or the two-state Gilbert model with the same average rate. */
+static int drop(struct dir *d) {
+    if (loss_pct <= 0) return 0;
+    if (burst <= 1 || loss_pct >= 100) return frand(&d->rng) * 100.0 < loss_pct;
+    double p = loss_pct / 100.0;
+    if (d->in_burst)
+        d->in_burst = frand(&d->rng) >= 1.0 / burst;
+    else
+        d->in_burst = frand(&d->rng) < p / (burst * (1.0 - p));
+    return d->in_burst;
 }
 
 static int tun_open(const char *name) {
@@ -79,7 +93,7 @@ static void ingest(struct dir *d) {
         if (n <= 0) return;
         if ((buf[0] >> 4) != 4) continue; /* IPv4 only */
         d->pkts++;
-        if (loss_pct > 0 && frand(&d->rng) * 100.0 < loss_pct) { d->lost++; continue; }
+        if (drop(d)) { d->lost++; continue; }
         int64_t t = now_us();
         int64_t start = d->link_free_us > t ? d->link_free_us : t;
         if (rate_mbit > 0 && (double)(start - t) > queue_ms * 1000.0) { d->overflow++; continue; }
@@ -136,13 +150,15 @@ int main(void) {
             while ((nl = strchr(line, '\n'))) {
                 *nl = 0;
                 unsigned long seed;
-                if (sscanf(line, "set %lf %lf %lf %lf %lf %lu", &delay_ms, &jitter_ms, &loss_pct,
-                           &rate_mbit, &queue_ms, &seed) == 6) {
+                burst = 1;
+                if (sscanf(line, "set %lf %lf %lf %lf %lf %lu %lf", &delay_ms, &jitter_ms, &loss_pct,
+                           &rate_mbit, &queue_ms, &seed, &burst) >= 6) {
                     for (int i = 0; i < 2; i++) {
                         d[i].rng = 0x9e3779b97f4a7c15ull * (seed * 2 + (unsigned)i + 1);
                         d[i].head = d[i].tail = 0;
                         d[i].link_free_us = d[i].last_due_us = 0;
                         d[i].pkts = d[i].lost = d[i].overflow = 0;
+                        d[i].in_burst = 0;
                     }
                     puts("ok");
                 } else if (!strcmp(line, "stats")) {

@@ -30,6 +30,8 @@ export const PROFILES = {
   wan: { delay: 25, jitter: 3, loss: 0, rate: 50, queue: 100 },
   lossy: { delay: 15, jitter: 2, loss: 1.5, rate: 50, queue: 100 },
   slow: { delay: 20, jitter: 2, loss: 0, rate: 6, queue: 200 },
+  // The same average loss as "lossy", arriving in runs, as radio interference does.
+  bursty: { delay: 15, jitter: 2, loss: 1.5, rate: 50, queue: 100, burst: 4 },
 };
 
 function parseArgs(argv) {
@@ -111,7 +113,7 @@ async function setupNet(tools) {
 async function setProfile(link, profile, seed) {
   const p = PROFILES[profile];
   const ok = link.expect(/^ok/);
-  link.send(`set ${p.delay} ${p.jitter} ${p.loss} ${p.rate} ${p.queue} ${seed}`);
+  link.send(`set ${p.delay} ${p.jitter} ${p.loss} ${p.rate} ${p.queue} ${seed} ${p.burst || 1}`);
   await ok;
 }
 
@@ -590,7 +592,9 @@ async function main() {
     link.kill('SIGKILL');
     teardownNet();
   };
-  process.on('SIGINT', () => stop().then(() => process.exit(130)));
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(signal, () => stop().then(() => process.exit(130)));
+  }
   try {
     for (let rep = 0; rep < REPS; rep++) {
       for (const profile of profiles) {
