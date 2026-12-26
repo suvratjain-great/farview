@@ -592,6 +592,21 @@ static void handle_rx_dtls(tailrtc_t *rtc, const uint8_t *rx_buf, size_t n,
     else if (drc < 0) notify_disconnected_once(rtc);
 }
 
+/* Sends what is still queued, then DTLS close_notify, so the viewer learns at
+ * once that the session is over instead of waiting out ICE's timeout. Best
+ * effort: a lost datagram leaves that timeout as before. */
+static void say_goodbye(tailrtc_t *rtc)
+{
+    if (!rtc->dtls || !atomic_load_explicit(&rtc->dtls_connected, memory_order_acquire)) {
+        return;
+    }
+    if (rtc->sctp) {
+        tailrtc_sctp_tick(rtc->sctp, tailrtc_now_ms());
+        (void)tailrtc_dtls_flush_tx(rtc->dtls);
+    }
+    (void)tailrtc_dtls_send_close_notify(rtc->dtls);
+}
+
 static void *io_thread_main(void *arg)
 {
     tailrtc_t *rtc = (tailrtc_t *)arg;
@@ -723,6 +738,8 @@ static void *io_thread_main(void *arg)
             }
         }
     }
+
+    say_goodbye(rtc);
 
     if (atomic_load_explicit(&rtc->destroy_deferred, memory_order_acquire)) {
         tailrtc_free_resources(rtc);
