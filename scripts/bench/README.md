@@ -62,7 +62,8 @@ and the 3 s restart). `--scenarios userprobe` runs the two-computer script below
 
 The other files there are the experiments behind individual choices: duplicated
 retransmissions (`dup-rtx`), and viewer buffer floors that were tried and not kept
-(`floor-*`, `bursty-*`).
+(`floor-*`, `bursty-*`). `loss-floor-*` compare the floor the host now asks for under random loss
+(`--short`, no audio): bursty loss with seven runs per build, and lan, wan and slow with three.
 
 ## What the numbers do and do not say
 
