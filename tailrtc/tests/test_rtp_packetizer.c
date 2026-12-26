@@ -722,6 +722,47 @@ static void test_playout_delay_rtt_wire_extension(void)
     free(cap);
 }
 
+/* The floor comes with repeated loss on a path that is not queueing, and only then. */
+static void test_loss_floor(void)
+{
+    tailrtc_loss_floor_t f = {0, 0, 0, 0};
+    const uint64_t s = 1000000ULL;
+
+    /* 0.3 % loss never gets there: each count starts over after 2000 packets. */
+    for (uint32_t i = 1; i <= 100; i++) {
+        tailrtc_loss_floor_on_loss(&f, i * s, i * 1000u, 3u);
+        CHECK(tailrtc_loss_floor_10ms(&f, i * s) == 0u);
+    }
+    /* 1.5 % does. */
+    tailrtc_loss_floor_on_loss(&f, 200 * s, 200000u, 8u);
+    CHECK(tailrtc_loss_floor_10ms(&f, 200 * s) == 0u);
+    tailrtc_loss_floor_on_loss(&f, 201 * s, 200500u, 8u);
+    CHECK(tailrtc_loss_floor_10ms(&f, 201 * s) == 1u);
+    CHECK(tailrtc_loss_floor_10ms(&f, 217 * s) == 0u); /* expires */
+
+    tailrtc_loss_floor_on_loss(&f, 300 * s, 300000u, 20u);
+    tailrtc_loss_floor_on_queue(&f, 301 * s);
+    CHECK(tailrtc_loss_floor_10ms(&f, 301 * s) == 0u); /* queueing clears it */
+    tailrtc_loss_floor_on_loss(&f, 302 * s, 300100u, 40u);
+    CHECK(tailrtc_loss_floor_10ms(&f, 302 * s) == 0u); /* overflow losses do not count */
+
+    /* On the wire it raises the minimum, and the maximum with it where needed. */
+    tailrtc_rtp_sender_t sender;
+    tailrtc_rtp_sender_init(&sender, 0x12345678u, 104u, 1180u);
+    tailrtc_rtp_sender_set_playout_delay(&sender, 5u);
+    atomic_store(&sender.playout_floor_10ms, 1u);
+    cap_ctx_t *cap = (cap_ctx_t *)calloc(1, sizeof(*cap));
+    CHECK(cap != NULL);
+    tailrtc_slab_init(&cap->slab);
+    uint8_t frame[4 + 32] = {0, 0, 0, 1, 0x41u};
+    CHECK(tailrtc_h264_packetize_frame(&sender, frame, sizeof(frame), 0, 90000u, 0,
+                                       NULL, 0, NULL, 0, test_acquire, test_commit, cap) == 1);
+    unsigned min_10ms = 999u, max_10ms = 999u;
+    parse_wire_playout_delay(cap->pkts[0], cap->lens[0], 5u, &min_10ms, &max_10ms);
+    CHECK(min_10ms == 1u && max_10ms == 1u);
+    free(cap);
+}
+
 void test_media_clock_contract(void);
 
 int main(void)
@@ -733,6 +774,7 @@ int main(void)
     test_slab_recovery_retries_after_debounce();
     test_stale_flush_sets_pending_and_retries();
     test_playout_delay_rtt_wire_extension();
+    test_loss_floor();
     printf("test_rtp_packetizer: PASS\n");
     return 0;
 }

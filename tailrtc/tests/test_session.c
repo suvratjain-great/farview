@@ -233,6 +233,9 @@ static void run_session_scenario(int destroy_inside_callback)
                     uint16_t osn = (uint16_t)(((uint16_t)rx[hdr_len] << 8) | rx[hdr_len + 1u]);
                     CHECK(osn == first_orig_seq);
                     rtx_received = 1;
+                    /* A second, identical copy follows on an uncongested link; SRTP
+                     * would reject it here as a replay, as the browser does. */
+                    break;
                 }
             }
         }

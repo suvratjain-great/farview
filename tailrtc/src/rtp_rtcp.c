@@ -40,6 +40,40 @@ void tailrtc_rtp_sender_set_playout_delay_bounds(tailrtc_rtp_sender_t *sender,
     atomic_store_explicit(&sender->playout_delay_packed, packed, memory_order_relaxed);
 }
 
+/* 16 packets in 2000 is 0.8 %: well above a good Wi-Fi link, below one that stutters. */
+#define LOSS_WINDOW_PACKETS 2000u
+#define LOSS_WINDOW_LIMIT 16u
+#define LOSS_FLOOR_HOLD_US 15000000ULL
+#define QUEUE_MEMORY_US 5000000ULL
+
+void tailrtc_loss_floor_on_queue(tailrtc_loss_floor_t *f, uint64_t now_us)
+{
+    f->queued_us = now_us;
+    f->lost = 0;
+    f->until_us = 0;
+}
+
+void tailrtc_loss_floor_on_loss(tailrtc_loss_floor_t *f, uint64_t now_us,
+                                uint64_t packets_sent, uint32_t lost)
+{
+    if (f->queued_us && now_us - f->queued_us < QUEUE_MEMORY_US) {
+        return;
+    }
+    if (packets_sent - f->window_start > LOSS_WINDOW_PACKETS) {
+        f->window_start = packets_sent;
+        f->lost = 0;
+    }
+    f->lost += lost;
+    if (f->lost >= LOSS_WINDOW_LIMIT) {
+        f->until_us = now_us + LOSS_FLOOR_HOLD_US;
+    }
+}
+
+unsigned tailrtc_loss_floor_10ms(const tailrtc_loss_floor_t *f, uint64_t now_us)
+{
+    return now_us < f->until_us ? 1u : 0u;
+}
+
 void tailrtc_rtp_sender_update_playout_delay(tailrtc_rtp_sender_t *sender,
                                              double rtt_ms)
 {
@@ -139,6 +173,9 @@ static size_t write_rtp_header(const tailrtc_rtp_sender_t *sender,
         unsigned packed = atomic_load_explicit(&sender->playout_delay_packed, memory_order_relaxed);
         uint16_t min_d = (uint16_t)((packed >> 12) & 0xFFFu);
         uint16_t max_d = (uint16_t)(packed & 0xFFFu);
+        unsigned floor_d = atomic_load_explicit(&sender->playout_floor_10ms, memory_order_relaxed);
+        if (min_d < floor_d) min_d = (uint16_t)(floor_d & 0xFFFu);
+        if (max_d < min_d) max_d = min_d;
         dst[pos++] = (uint8_t)((sender->playout_delay_ext_id << 4) | 2u); /* L=2 -> 3 bytes */
         dst[pos++] = (uint8_t)((min_d >> 4) & 0xFFu);
         dst[pos++] = (uint8_t)(((min_d & 0x0Fu) << 4) | ((max_d >> 8) & 0x0Fu));
