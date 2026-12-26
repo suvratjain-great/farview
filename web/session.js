@@ -1,6 +1,7 @@
 import { codecName, createHevcFallbackTracker, hasMain10HEVC, minimizeVideoDelay, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
 import { api, getClientId } from './api.js';
 import { resolveOfferMaxSize } from './display-mode.js';
+import { createHostProbe } from './host-probe.js';
 import { t } from './i18n.js';
 import { inputSender } from './input.js';
 import { decodeHostMessage } from './input-sender.js';
@@ -16,6 +17,7 @@ import { readInboundVideoDiag, summarizeRtcStats } from './rtc-stats.js';
 const AUTO_RECONNECT_DELAYS = [250, 500, 1000, 2000, 3500, 5000];
 const AUTO_RECONNECT_STEADY_DELAY_MS = 5000;
 const AUTO_RECONNECT_MAX_MS = 120000;
+const RECONNECT_PROBE_MS = 500;
 const ALLOWED_CURSOR_SHAPES = new Set([
   'default', 'none', 'text', 'pointer', 'ew-resize', 'ns-resize', 'nwse-resize',
   'nesw-resize', 'move', 'wait', 'progress', 'crosshair', 'not-allowed', 'grab', 'grabbing',
@@ -104,8 +106,21 @@ export function initSession({
     if (resetAttempts) {
       autoReconnectAttempts = 0;
       autoReconnectStartedAt = 0;
+      recoveryProbe.stop();
     }
   }
+
+  // The retries below back off. A host that was seen to go away and then answer
+  // again, such as after a restart, is connected to without waiting for the next.
+  const recoveryProbe = createHostProbe({
+    intervalMs: RECONNECT_PROBE_MS,
+    onRecovered: () => {
+      if (!autoReconnectStartedAt || suppressAutoReconnect || ov()?.hostUpdating || !getDisplay()) return;
+      clearAutoReconnect(false);
+      autoReconnectAttempts = 1;
+      connect();
+    },
+  });
 
   function scheduleAutoReconnect(fallbackMessage) {
     if (ov()?.hostUpdating || suppressAutoReconnect || !getDisplay()) return false;
@@ -119,6 +134,7 @@ export function initSession({
     }
     const now = Date.now();
     if (!autoReconnectStartedAt) autoReconnectStartedAt = now;
+    if (!recoveryProbe.mode) recoveryProbe.watch('reach', { afterOutage: true });
     const delay = autoReconnectAttempts < AUTO_RECONNECT_DELAYS.length
       ? AUTO_RECONNECT_DELAYS[autoReconnectAttempts]
       : AUTO_RECONNECT_STEADY_DELAY_MS;
