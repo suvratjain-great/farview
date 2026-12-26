@@ -305,6 +305,15 @@ static void handle_nack_retransmissions(tailrtc_t *rtc,
                               (const struct sockaddr *)&rtc->remote_addr,
                               rtc->remote_addr_len);
         if (sent > 0) {
+            /* A lost retransmission costs the viewer another round trip of frozen
+             * picture, so while the link is not congested a second copy goes too.
+             * Identical bytes: the receiver drops whichever arrives second. */
+            if (!congested &&
+                tailrtc_sendto(rtc->sock, rtx_buf, (size_t)pkt_len, 0,
+                               (const struct sockaddr *)&rtc->remote_addr,
+                               rtc->remote_addr_len) > 0) {
+                rtc->pacer_tokens_bytes -= (double)sent;
+            }
             if (has_twcc) {
                 rtc->twcc_seq = (uint16_t)(cand_twcc_seq + 1u);
                 tailrtc_bwe_on_packet_sent(&rtc->bwe, cand_twcc_seq, (int64_t)tailrtc_now_us(), (uint16_t)sent, 1);
