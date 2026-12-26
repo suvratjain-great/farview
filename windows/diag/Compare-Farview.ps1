@@ -11,7 +11,10 @@ later. Copy the whole diag folder to both machines.
        .\Compare-Farview.ps1 View -Url <the address you open the PC with>
      Edge opens, connects and measures by itself. The host starts when it sees
      the viewer's clicks. Do not touch either machine after that. The table is
-     printed on the viewer about eight minutes later.
+     printed on the viewer about fifteen minutes later. A winner is named only
+     where the lead is large against how much it changes from round to round.
+     Close other programs on both machines first; more rounds (-Rounds 6) can
+     find smaller differences.
 
   3. To keep a setting that won, on the PC:
        .\Compare-Farview.ps1 Apply -Variant <name>       (Reset undoes it)
@@ -36,7 +39,7 @@ param(
     [string]$Variant,
     # Measure only these. Default: all of them.
     [string[]]$Only,
-    [ValidateRange(1, 7)][int]$Rounds = 2,
+    [ValidateRange(1, 7)][int]$Rounds = 4,
     [ValidateRange(3, 120)][int]$MeasureSeconds = 20,
     [ValidateRange(1, 60)][int]$SettleSeconds = 6,
     [ValidateRange(5, 120)][int]$HostSwitchSeconds = 30,
@@ -610,21 +613,15 @@ function Join-Totals([object[]]$Parts) {
 
 # The mean of a variant's figures, round by round. Pooling the clicks instead
 # would let one good round stand for both.
-function Get-RoundMean($Metric, [object[]]$Parts) {
-    return (@($Parts | ForEach-Object { & $Metric.Get $_ } | Where-Object { $null -ne $_ }) | Measure-Object -Average).Average
+function Get-RoundMean([hashtable]$ByRound) {
+    return (@($ByRound.Values) | Measure-Object -Average).Average
 }
 
-# How much a variant differed between its own rounds.
-function Get-Spread($Metric, [object[]]$Parts) {
-    $values = @($Parts | ForEach-Object { & $Metric.Get $_ } | Where-Object { $null -ne $_ })
-    if ($values.Count -lt 2) { return 0.0 }
-    $m = $values | Measure-Object -Maximum -Minimum
-    return $m.Maximum - $m.Minimum
-}
-
-# A setting is worth keeping only if it beats Farview's default by more than the
-# noise in one of the two latency figures without losing in the other, stays
-# level on freezes and unanswered clicks, and the host confirmed it.
+# A setting is worth keeping only if it is clearly ahead of Farview's default in
+# one of the two latency figures and not clearly behind in the other, stays level
+# on freezes and unanswered clicks, and the host confirmed it. The lead has to
+# pass the stricter test: several switches and two figures are several chances
+# for one to look ahead by luck.
 function Get-Suggestion([hashtable]$Comparison) {
     $joined = $Comparison.Joined
     $parts = $Comparison.Parts
@@ -635,14 +632,15 @@ function Get-Suggestion([hashtable]$Comparison) {
     foreach ($name in $Comparison.Variants) {
         if ($name -eq 'farview' -or $name -eq 'tailremote' -or $joined[$name].Switch -ne 1) { continue }
         $delta = @{}
-        $noise = @{}
+        $wins = 0
+        $losses = 0
         foreach ($metric in $median, $tail) {
-            $delta[$metric.Name] = (Get-RoundMean $metric $parts['farview']) - (Get-RoundMean $metric $parts[$name])
-            $noise[$metric.Name] = [math]::Max([double]$metric.Floor,
-                [math]::Max([double](Get-Spread $metric $parts['farview']), [double](Get-Spread $metric $parts[$name])))
+            $base = Get-ByRound $metric $parts['farview']
+            $mine = Get-ByRound $metric $parts[$name]
+            $delta[$metric.Name] = (Get-RoundMean $base) - (Get-RoundMean $mine)
+            if (Test-Clear $mine $base $metric -Strict) { $wins++ }
+            if (Test-Clear $base $mine $metric) { $losses++ }
         }
-        $wins = @($median, $tail | Where-Object { $delta[$_.Name] -gt $noise[$_.Name] }).Count
-        $losses = @($median, $tail | Where-Object { $delta[$_.Name] -lt -$noise[$_.Name] }).Count
         if ($wins -and -not $losses -and $joined[$name].Freezes -le $joined['farview'].Freezes -and
             $joined[$name].Misses -le $joined['farview'].Misses + 2) {
             $gains[$name] = $delta[$median.Name] + $delta[$tail.Name]
@@ -652,20 +650,52 @@ function Get-Suggestion([hashtable]$Comparison) {
     return @($gains.Keys | Sort-Object -Property @{ Expression = { $gains[$_] } } -Descending)[0]
 }
 
-# The best variant, if it leads the next by more than both the metric's floor and
-# how much either of the two differed between its own rounds.
-function Get-Winner($Metric, [hashtable]$Values, [hashtable]$Spread) {
+# One metric's figure for each round of a variant.
+function Get-ByRound($Metric, [hashtable]$Rounds) {
+    $values = @{}
+    foreach ($round in $Rounds.Keys) {
+        $value = & $Metric.Get $Rounds[$round]
+        if ($null -ne $value) { $values[$round] = $value }
+    }
+    return $values
+}
+
+# Whether A was clearly ahead of B: taken round by round, the mean lead must pass
+# the metric's floor and be large against its own standard error (one-sided 95%,
+# or 99% where -Strict, Student's t). Under three rounds a busy moment passes for
+# a difference.
+function Test-Clear([hashtable]$A, [hashtable]$B, $Metric, [switch]$Strict) {
+    $leads = @($A.Keys | Where-Object { $B.ContainsKey($_) } | ForEach-Object { ($A[$_] - $B[$_]) * $Metric.Better })
+    $n = $leads.Count
+    if ($n -lt 3) { return $false }
+    $mean = ($leads | Measure-Object -Average).Average
+    $squares = 0.0
+    foreach ($lead in $leads) { $squares += ($lead - $mean) * ($lead - $mean) }
+    $error = [math]::Sqrt($squares / ($n - 1) / $n)
+    $quantiles = if ($Strict) { @(6.96, 4.54, 3.75, 3.36, 3.14) } else { @(2.92, 2.35, 2.13, 2.02, 1.94) }
+    $t = $quantiles[[math]::Min($n, 7) - 3]
+    return $mean -gt [math]::Max([double]$Metric.Floor, $t * $error)
+}
+
+# The best variant, if it is clearly ahead of the next; the leading few, if they
+# cannot be told apart and each is clearly ahead of the one after them.
+function Get-Winner($Metric, [hashtable]$Values, [hashtable]$ByRound) {
     if ($Metric.Better -eq 0) { return '' }
-    $ranked = @($Values.Keys | Where-Object { $null -ne $Values[$_] } | Sort-Object -Property @{ Expression = { $Values[$_] * -$Metric.Better } })
+    $ranked = @($Values.Keys | Where-Object { $null -ne $Values[$_] } | Sort-Object -Property @{ Expression = { $Values[$_] * -$Metric.Better } }, @{ Expression = { $_ } })
     if ($ranked.Count -lt 2) { return '' }
     $best = $ranked[0]
-    $next = $ranked[1]
-    $noise = [math]::Max([double]$Metric.Floor, [math]::Max([double]$Spread[$best], [double]$Spread[$next]))
-    if ([math]::Abs($Values[$best] - $Values[$next]) -le $noise) {
-        $level = @($ranked | Where-Object { [math]::Abs($Values[$best] - $Values[$_]) -le $noise })
-        if ($level.Count -eq $ranked.Count) { return 'no difference' }
-        return 'tie: ' + ($level -join ' ')
+    $level = @($best)
+    while ($level.Count -lt $ranked.Count -and -not (Test-Clear $ByRound[$best] $ByRound[$ranked[$level.Count]] $Metric)) {
+        $level += $ranked[$level.Count]
     }
+    if ($level.Count -eq $ranked.Count) {
+        if ([math]::Abs($Values[$best] - $Values[$ranked[-1]]) -le $Metric.Floor) { return 'no difference' }
+        return 'no clear winner'
+    }
+    foreach ($name in $level) {
+        if (-not (Test-Clear $ByRound[$name] $ByRound[$ranked[$level.Count]] $Metric)) { return 'no clear winner' }
+    }
+    if ($level.Count -gt 1) { return 'tie: ' + ($level -join ' ') }
     return $best
 }
 
@@ -674,16 +704,18 @@ function Get-Comparison([hashtable]$Totals) {
     $joined = @{}
     $parts = @{}
     foreach ($v in $present) {
-        $parts[$v.Name] = @($Totals.Keys | Where-Object { $_ -like "$($v.Id):*" } | ForEach-Object { $Totals[$_] })
-        $joined[$v.Name] = Join-Totals $parts[$v.Name]
+        $rounds = @{}
+        foreach ($key in @($Totals.Keys | Where-Object { $_ -like "$($v.Id):*" })) { $rounds[($key -split ':')[1]] = $Totals[$key] }
+        $parts[$v.Name] = $rounds
+        $joined[$v.Name] = Join-Totals @($rounds.Values)
     }
     $rows = @()
     foreach ($metric in $Metrics) {
         $values = @{}
-        $spread = @{}
+        $byRound = @{}
         foreach ($v in $present) {
             $values[$v.Name] = & $metric.Get $joined[$v.Name]
-            $spread[$v.Name] = Get-Spread $metric $parts[$v.Name]
+            $byRound[$v.Name] = Get-ByRound $metric $parts[$v.Name]
         }
         $row = New-Object Collections.Specialized.OrderedDictionary
         $row['metric'] = $metric.Name
@@ -691,7 +723,7 @@ function Get-Comparison([hashtable]$Totals) {
             $value = $values[$v.Name]
             $row[$v.Name] = if ($null -eq $value) { '-' } else { '{0:0.#}' -f $value }
         }
-        $row['winner'] = Get-Winner $metric $values $spread
+        $row['winner'] = Get-Winner $metric $values $byRound
         $rows += [pscustomobject]$row
     }
     foreach ($extra in 'codec', 'switches seen by host') {
@@ -722,9 +754,12 @@ function Show-Comparison([hashtable]$Comparison) {
     Write-Host (& $line $head)
     foreach ($row in $Comparison.Rows) { Write-Host (& $line $row) }
     Write-Host ''
+    Write-Host 'A winner in a single row can still be chance, more so on a busy machine. Run twice before relying on one.'
     $joined = $Comparison.Joined
     $few = @($Comparison.Variants | Where-Object { $joined[$_].Latency.Count -lt 30 })
     if ($few.Count) { Write-Warning "Too few clicks to rely on for: $($few -join ', '). Run again." }
+    $short = @($Comparison.Variants | Where-Object { $Comparison.Parts[$_].Count -lt 3 }).Count
+    if ($short) { Write-Host 'Fewer than three rounds for some variants: no winner can be named for them.' }
     $missing = @($AllVariants | ForEach-Object { $_.Name } | Where-Object { $Comparison.Variants -notcontains $_ })
     if ($missing.Count) { Write-Host "Not measured: $($missing -join ', ')." }
     if (@($Comparison.Variants | Where-Object { $joined[$_].Codec -match '265' }).Count) {
@@ -732,7 +767,8 @@ function Show-Comparison([hashtable]$Comparison) {
     }
     if ($joined.ContainsKey('farview')) {
         $better = Get-Suggestion $Comparison
-        if ($better) { Write-Host "Suggestion: on the PC, .\Compare-Farview.ps1 Apply -Variant $better   (then check the picture looks right)" }
+        if ($short) { Write-Host 'Suggestion: none. Run again with three rounds or more.' }
+        elseif ($better) { Write-Host "Suggestion: on the PC, .\Compare-Farview.ps1 Apply -Variant $better   (then check the picture looks right)" }
         else { Write-Host 'Suggestion: keep the default settings; no switch beat them by more than the noise.' }
     }
 }

@@ -108,8 +108,16 @@ both machines (it is not part of the installer):
 
 The table's main figure is the time from a click in the viewer to the changed
 picture on the viewer's screen. It also has frames, freezes, receiver buffering,
-and the host's CPU, memory and GPU engine use. `tests/compare/run.sh` checks the
-script off Windows. It has not been run on Windows or in Windows PowerShell 5.1.
+and the host's CPU, memory and GPU engine use. A run takes about fifteen minutes.
+Close other programs on both machines first.
+
+A row names a winner only where its lead, round by round, is large against how
+much it varies; small gains can go unfound, and `-Rounds 6` finds more of them.
+One row can still name a winner by chance, so run twice before relying on it.
+The suggestion line uses a stricter test.
+
+`tests/compare/run.sh` checks the script off Windows. It has not been run on
+Windows or in Windows PowerShell 5.1.
 
 The switches are `REG_DWORD` values under `SOFTWARE\Farview\Tuning`, in `HKLM`,
 or in `HKCU` for a host that does not run as a service. All are unset by default,

@@ -21,10 +21,10 @@ echo "== parse"
 "$pwsh" -NoProfile -File "$here/parse.ps1" "$diag"/*.ps1 "$here"/*.ps1 "$here"/../../*.ps1
 echo "== logic"
 "$pwsh" -NoProfile -File "$here/logic.ps1" >"$out/logic.log" || { cat "$out/logic.log"; exit 1; }
-tail -1 "$out/logic.log"
+grep -E "identical|faster|passed" "$out/logic.log"
 echo "== dry run"
 "$pwsh" -NoProfile -File "$diag/Compare-Farview.ps1" Host -DryRun >"$out/dry.log"
-test "$(grep -c '^Round' "$out/dry.log")" -eq 12
+test "$(grep -c '^Round' "$out/dry.log")" -eq 24
 grep -q 'would set HKCU.*VbvMilliseconds=500' "$out/dry.log"
 echo "dry run passed"
 

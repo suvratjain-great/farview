@@ -22,15 +22,78 @@ Check 'the list itself is not reversed' 'tailremote' $AllVariants[0].Name
 
 $lower = @{ Better = -1; Floor = 3.0 }
 $higher = @{ Better = 1; Floor = 2.0 }
-Check 'lower wins' 'b' (Get-Winner $lower @{ a = 50; b = 40; c = 60 } @{ a = 1; b = 1; c = 1 })
-Check 'higher wins' 'c' (Get-Winner $higher @{ a = 50; b = 40; c = 60 } @{ a = 1; b = 1; c = 1 })
-Check 'inside the floor' 'no difference' (Get-Winner $lower @{ a = 41; b = 40 } @{ a = 0; b = 0 })
-Check 'inside the spread between rounds' 'no difference' (Get-Winner $lower @{ a = 50; b = 40 } @{ a = 15; b = 0 })
-Check 'two level ahead of a third' 'tie: b a' (Get-Winner $lower @{ a = 41; b = 40; c = 80 } @{ a = 0; b = 0; c = 0 })
-Check 'nothing to compare' '' (Get-Winner $lower @{ a = 41; b = $null } @{ a = 0; b = 0 })
-Check 'no direction' '' (Get-Winner @{ Better = 0; Floor = 0 } @{ a = 1; b = 2 } @{ a = 0; b = 0 })
+# Name the winner from each variant's figures, round by round.
+function Winner($Metric, [hashtable]$Rounds) {
+    $values = @{}; $byRound = @{}
+    foreach ($name in $Rounds.Keys) {
+        $byRound[$name] = @{}
+        $i = 0
+        foreach ($v in @($Rounds[$name])) { $i++; if ($null -ne $v) { $byRound[$name]["$i"] = $v } }
+        $values[$name] = Get-RoundMean $byRound[$name]
+    }
+    return Get-Winner $Metric $values $byRound
+}
+Check 'lower wins' 'b' (Winner $lower @{ a = 50, 51, 50; b = 40, 41, 40; c = 60, 61, 60 })
+Check 'higher wins' 'c' (Winner $higher @{ a = 50, 51, 50; b = 40, 41, 40; c = 60, 61, 60 })
+Check 'inside the floor' 'no difference' (Winner $lower @{ a = 41, 41, 41; b = 40, 40, 40 })
+Check 'a lead that comes and goes' 'no clear winner' (Winner $lower @{ a = 45, 60, 40; b = 40, 40, 40 })
+Check 'rounds that drift together still show the lead' 'b' (Winner $lower @{ a = 50, 70, 90; b = 40, 61, 80 })
+Check 'two level ahead of a third' 'tie: b a' (Winner $lower @{ a = 41, 41, 41; b = 40, 40, 40; c = 80, 80, 80 })
+Check 'one round names no winner' 'no clear winner' (Winner $lower @{ a = @(80); b = @(53) })
+Check 'nor do two' 'no clear winner' (Winner $lower @{ a = 80, 80; b = 53, 53 })
+Check 'nothing to compare' '' (Winner $lower @{ a = 41, 41, 41; b = @($null, $null, $null) })
+Check 'no direction' '' (Winner @{ Better = 0; Floor = 0 } @{ a = 1, 1, 1; b = 2, 2, 2 })
 
-# Totals as View collects them: two rounds of three variants.
+# Identical variants, with noise of the size seen on a busy machine: how often is
+# one named winner of the median latency anyway?
+function Get-NamedWinners([int]$Rounds, [int]$Trials, [double]$Faster) {
+    $random = New-Object Random 5
+    $named = 0
+    for ($t = 0; $t -lt $Trials; $t++) {
+        $totals = @{}
+        foreach ($id in 1..5) {
+            foreach ($r in 1..$Rounds) {
+                # A round's level moves about 10 ms; an occasional one much more.
+                $level = 60 + 20 * ($random.NextDouble() - 0.5)
+                if ($random.NextDouble() -lt 0.1) { $level += 25 }
+                if ($id -eq 2) { $level -= $Faster }
+                $sample = New-Totals
+                [void]$sample.Latency.Add($level)
+                $sample.Seconds = 20.0; $sample.Switch = 1
+                $totals["${id}:$r"] = $sample
+            }
+        }
+        $comparison = Get-Comparison $totals
+        $suggestion = Get-Suggestion $comparison
+        if ($suggestion -and ($Faster -eq 0 -or $suggestion -eq 'vbv500')) { $script:suggested++ }
+        $winner = $comparison.Rows[0].winner
+        if ($Faster -gt 0) { if ($winner -eq 'vbv500') { $named++ } }
+        elseif ($winner -and $winner -notin 'no difference', 'no clear winner') { $named++ }
+    }
+    return 100.0 * $named / $Trials
+}
+foreach ($rounds in 1, 2, 3, 4, 6) {
+    $script:suggested = 0
+    $rate = Get-NamedWinners $rounds 300 0
+    Write-Host ('identical variants, {0} round(s): a winner or a leading tie named in {1:0.0}% of runs' -f $rounds, $rate)
+    if ($rounds -lt 3) { Check "$rounds round(s) never name one" 0 $rate }
+    if ($rounds -ge 3) {
+        Check "$rounds rounds rarely do" True ($rate -lt 10)
+        Check "$rounds rounds rarely suggest a setting" True ($script:suggested / 3.0 -lt 8)
+    }
+    Write-Host ('identical variants, {0} round(s): a setting is suggested in {1:0.0}% of runs' -f $rounds, ($script:suggested / 3.0))
+}
+$detected = @{}
+foreach ($faster in 10, 20) {
+    foreach ($rounds in 3, 4, 6) {
+        $script:suggested = 0
+        $detected["$faster/$rounds"] = Get-NamedWinners $rounds 300 $faster
+        Write-Host ('one variant {0} ms faster, {1} rounds: it is named in {2:0.0}% of runs, suggested in {3:0.0}%' -f $faster, $rounds, $detected["$faster/$rounds"], ($script:suggested / 3.0))
+    }
+}
+Check 'more rounds find more' True ($detected['20/6'] -gt $detected['20/3'])
+
+# Totals as View collects them: three rounds of three variants.
 function Make($Latencies, $Switch, $Cpu) {
     $t = New-Totals
     foreach ($v in $Latencies) { [void]$t.Latency.Add([double]$v) }
@@ -40,15 +103,15 @@ function Make($Latencies, $Switch, $Cpu) {
     return $t
 }
 $totals = @{
-    '0:1' = Make (@(90) * 40) 0 20; '0:2' = Make (@(92) * 40) 0 22
-    '1:1' = Make (@(70) * 40) 1 12; '1:2' = Make (@(72) * 40) 1 12
-    '2:1' = Make (@(50) * 40) 1 12; '2:2' = Make (@(52) * 40) 1 12
+    '0:1' = Make (@(90) * 40) 0 20; '0:2' = Make (@(92) * 40) 0 22; '0:3' = Make (@(91) * 40) 0 21
+    '1:1' = Make (@(70) * 40) 1 12; '1:2' = Make (@(72) * 40) 1 12; '1:3' = Make (@(71) * 40) 1 12
+    '2:1' = Make (@(50) * 40) 1 12; '2:2' = Make (@(52) * 40) 1 12; '2:3' = Make (@(51) * 40) 1 12
     '15:1' = Make (@(999) * 4) 0 0
 }
 $c = Get-Comparison $totals
 Check 'variants in the table' 'tailremote,farview,vbv500' ($c.Variants -join ',')
 $median = $c.Rows | Where-Object { $_.metric -eq 'click to picture, median ms' }
-Check 'median row' '90,70,50 vbv500' "$($median.tailremote),$($median.farview),$($median.vbv500) $($median.winner)"
+Check 'median row' '91,71,51 vbv500' "$($median.tailremote),$($median.farview),$($median.vbv500) $($median.winner)"
 $cpu = $c.Rows | Where-Object { $_.metric -eq 'host CPU, % of a core' }
 Check 'CPU is a tie ahead of TailRemote' 'tie: farview vbv500' $cpu.winner
 Check 'suggestion' 'vbv500' (Get-Suggestion $c)
@@ -62,6 +125,10 @@ Check 'a variant that freezes more is not suggested' '' (Get-Suggestion (Get-Com
 $totals['2:1'].Freezes = 0
 $totals['2:2'] = Make (@(69) * 40) 1 12
 Check 'rounds that disagree by more than the gain' '' (Get-Suggestion (Get-Comparison $totals))
+$totals['2:2'] = Make (@(52) * 40) 1 12
+$twoRounds = @{}
+foreach ($key in '1:1', '1:2', '2:1', '2:2') { $twoRounds[$key] = $totals[$key] }
+Check 'two rounds suggest nothing' '' (Get-Suggestion (Get-Comparison $twoRounds))
 
 # One poll after another.
 $poll = {
