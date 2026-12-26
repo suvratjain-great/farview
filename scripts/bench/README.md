@@ -53,6 +53,17 @@ server does; it changes the latency a lot.
 | blackout | the link drops for 3 s and 12 s: time to the next picture (`blackout.`) |
 | restart | the host is stopped for 3 s and 20 s: picture after it is ready again (`restart.`) |
 
+`--short` is a quicker pass (8 s idle, 24 key presses, 10 s scrolling, only the 12 s blackout
+and the 3 s restart). `--scenarios userprobe` runs the two-computer script below in the bench.
+
+`results/` holds raw runs. The last comparison (`--audio --short`, four runs per build):
+
+    scripts/bench/analyze.py --new farview scripts/bench/results/final.jsonl
+
+The other files there are the experiments behind individual choices: duplicated
+retransmissions (`dup-rtx`), and viewer buffer floors that were tried and not kept
+(`floor-*`, `bursty-*`).
+
 ## What the numbers do and do not say
 
 - The host encodes in software (x264) here. Its latency, frame rate and CPU do not predict a
