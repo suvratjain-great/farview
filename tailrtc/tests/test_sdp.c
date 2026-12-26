@@ -392,16 +392,18 @@ int main(void)
     CHECK(tailrtc_sdp_generate_answer(&ap, answer, sizeof(answer)) == 0);
     CHECK(strstr(answer, "o=- 4219847261 3 IN IP4 127.0.0.1\r\n") != NULL);
     CHECK(strstr(answer, "a=group:BUNDLE 0 1 2\r\n") != NULL);
-    CHECK(strstr(answer, "a=msid-semantic: WMS desktop-video\r\n") != NULL);
+    CHECK(strstr(answer, "a=msid-semantic: WMS desktop-video desktop-audio\r\n") != NULL);
+    /* Sound and picture stay in separate streams: sharing one makes the browser
+     * delay pictures to lip-sync them. */
     CHECK(strstr(answer, "a=msid:desktop-video screen\r\n") != NULL &&
-          strstr(answer, "a=msid:desktop-video system-audio\r\n") != NULL);
+          strstr(answer, "a=msid:desktop-audio system-audio\r\n") != NULL);
     CHECK(strstr(answer, "m=application 40123 UDP/DTLS/SCTP webrtc-datachannel\r\n") != NULL);
     CHECK(strstr(answer, "a=sctp-port:5000\r\n") != NULL);
     CHECK(strstr(answer, "a=max-message-size:262144\r\n") != NULL);
     CHECK(strstr(answer, "m=audio 40123 UDP/TLS/RTP/SAVPF 111\r\n") != NULL);
     CHECK(strstr(answer, "a=rtpmap:111 opus/48000/2\r\n") != NULL);
     CHECK(strstr(answer, "a=fmtp:111 minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1\r\n") != NULL);
-    CHECK(strstr(answer, "a=ssrc:1431660134 cname:tailrtc\r\n") != NULL);
+    CHECK(strstr(answer, "a=ssrc:1431660134 cname:tailrtc-audio\r\n") != NULL);
 
     /* P1-1: a=inactive (and a=sendonly) audio offer -> a=inactive answer (non-zero port) + has_audio == 0 */
     const char *inactive_audio_offer =
