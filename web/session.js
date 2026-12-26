@@ -1,4 +1,4 @@
-import { codecName, createHevcFallbackTracker, createJitterBufferController, hasMain10HEVC, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
+import { codecName, createHevcFallbackTracker, hasMain10HEVC, minimizeVideoDelay, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
 import { api, getClientId } from './api.js';
 import { resolveOfferMaxSize } from './display-mode.js';
 import { t } from './i18n.js';
@@ -157,7 +157,6 @@ export function initSession({
     const id = session.id;
     session.id = null;
     session.stopInputRecovery?.();
-    session.stopJb?.();
     session.stopPresentationWatchdog?.();
     clearFirstFrameWatchdog(session, false);
     session.sendInput?.cancelPending?.();
@@ -460,8 +459,6 @@ export function initSession({
           }
         });
       };
-      const jb = createJitterBufferController(pc, () => current === session);
-      session.stopJb = jb.stop;
       const presentationWatchdog = createPresentationWatchdog({
         video,
         isSessionActive: () => current === session && session.pc?.connectionState === 'connected',
@@ -482,7 +479,7 @@ export function initSession({
         if (current !== session) return;
         stream.addTrack(track);
         if (track.kind === 'video') {
-          jb.setReceiver(receiver);
+          minimizeVideoDelay(receiver);
           video.srcObject = stream;
           ensureVideoPlaying();
           track.onunmute = () => {
@@ -506,10 +503,8 @@ export function initSession({
           ensureVideoPlaying();
           scheduleFirstFrameWatchdog();
           scheduleHide();
-          jb.start();
           presentationWatchdog.start();
         } else if (pc.connectionState === 'disconnected') {
-          jb.stop();
           presentationWatchdog.stop();
           snapshotRtcStats(pc);
           if (ov()?.hostUpdating) return;
@@ -519,7 +514,6 @@ export function initSession({
             scheduleAutoReconnect(t('conn.lost'));
           }, 1500);
         } else if (pc.connectionState === 'failed') {
-          jb.stop();
           presentationWatchdog.stop();
           snapshotRtcStats(pc);
           if (ov()?.hostUpdating) return;
