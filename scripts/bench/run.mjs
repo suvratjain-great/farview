@@ -303,6 +303,7 @@ function rtcMetrics(m, prefix, before, after) {
     const samples = delta(before, after, 'audioEmitted');
     if (samples > 0) m[`${prefix}.audio_buffer_ms`] = (delta(before, after, 'audioDelay') * 1000) / samples;
   }
+  if (after.jitterTarget !== null) m[`${prefix}.jitter_target_ms`] = after.jitterTarget;
   m[`${prefix}.mbit`] = (delta(before, after, 'bytesReceived') * 8) / secs / 1e6;
   if (emitted > 0) m[`${prefix}.jitter_buffer_ms`] = (delta(before, after, 'jitterBufferDelay') * 1000) / emitted;
   if (frames > 0) {

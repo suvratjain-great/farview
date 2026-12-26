@@ -16,7 +16,7 @@ import statistics
 
 HIGHER_IS_BETTER = ('fps', 'upload_mbit', 'download_mbit', 'psnr_db', 'stream_width')
 # Descriptions of the run rather than qualities of a build.
-NO_VERDICT = ('.mbit', '.qp', 'source_fps', 'audio_packets_per_s', 'link.')
+NO_VERDICT = ('.mbit', '.qp', 'jitter_target_ms', 'source_fps', 'audio_packets_per_s', 'link.')
 
 
 def rank_sum_p(a, b):

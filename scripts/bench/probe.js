@@ -97,6 +97,8 @@
     const pc = B.pcs[B.pcs.length - 1];
     if (!pc) return null;
     const out = { t: performance.now() };
+    // The floor the viewer itself has asked the browser for, if any.
+    out.jitterTarget = pc.getReceivers().find((r) => r.track.kind === 'video')?.jitterBufferTarget ?? null;
     for (const r of (await pc.getStats()).values()) {
       if (r.type === 'inbound-rtp' && r.kind === 'audio') {
         out.audioPackets = r.packetsReceived ?? 0;
