@@ -96,12 +96,32 @@ these has been confirmed on any system.
 
 ## Performance
 
-`diag\Compare-Farview.ps1` compares this host with TailRemote on one PC (CPU,
-memory, GPU engine use, a millisecond clock for glass-to-glass latency) and
-prints the per-stage video timings that `net.log` gets when a session ends. It is
-not part of the installer, and has not been run.
+`diag\Compare-Farview.ps1` compares this host with TailRemote, and its own
+encoder switches with each other, and prints one table. Copy the `diag` folder to
+both machines (it is not part of the installer):
 
-The second process costs something that a single process does not.
-`tests/transfer_bench.py` measures it for file transfers and small requests, and
-`tests/ipc_bench/` the pipes alone on Linux; `test_body_flow` and
-`fuzz_frame_reader.cpp` cover the code that moves the data.
+```powershell
+.\Compare-Farview.ps1 Host                           # on the PC being measured
+.\Compare-Farview.ps1 View -Url https://pc.example   # on a second device
+.\Compare-Farview.ps1 Apply -Variant vbv500          # on the PC, to keep a winner
+```
+
+The table's main figure is the time from a click in the viewer to the changed
+picture on the viewer's screen. It also has frames, freezes, receiver buffering,
+and the host's CPU, memory and GPU engine use. `tests/compare/run.sh` checks the
+script off Windows. It has not been run on Windows or in Windows PowerShell 5.1.
+
+The switches are `REG_DWORD` values under `SOFTWARE\Farview\Tuning`, in `HKLM`,
+or in `HKCU` for a host that does not run as a service. All are unset by default,
+which gives the encoder the values TailRemote 2.5.0 gives it.
+
+| Value | Range | Unset |
+| --- | --- | --- |
+| `VbvMilliseconds` | 50 to 4000 | `bitrate / 2` bytes, which Microsoft documents as 4 s for H.264 |
+| `H264KeyframeSeconds` | 1 to 240 | 4 |
+| `QualityVsSpeed` | 0 (fastest) to 100 | 50 |
+
+`net.log` gets each session's per-stage video timings and, for each new encoder,
+which switches it took. The second process costs something that a single process
+does not: `tests/transfer_bench.py` measures that for file transfers and small
+requests, and `tests/ipc_bench/` for the pipes alone on Linux.

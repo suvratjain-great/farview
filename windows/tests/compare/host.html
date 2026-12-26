@@ -1,0 +1,111 @@
+<!doctype html><meta charset=utf-8><title>stand-in host</title>
+<!-- A stand-in for a host and its web client, for view.py: the target window's
+     picture, sent to this same page over WebRTC, with a known delay added to
+     each variant's clicks, so that what View reports can be checked. -->
+<div id=stage style="width:1200px;height:700px"><video id=screen autoplay muted playsinline style="width:100%;height:100%"></video></div>
+<script>
+const W = 1280, H = 720, SETTLE = 2, DOWN = 11, SWITCH_SETTLE = 14, MEASURE = 8;
+const variants = {
+  0: { product: 'TailRemote', delay: 130, cpu: 250, mb: 90, dropEvery: 8 },
+  1: { product: 'Farview', delay: 80, cpu: 120, mb: 60, dropEvery: 0 },
+  2: { product: 'Farview', delay: 20, cpu: 120, mb: 60, dropEvery: 0 },
+};
+const slots = [];
+let at = 0, product = 'Farview';
+for (const [round, order] of [[1, [0, 1, 2]], [2, [2, 1, 0]]]) {
+  for (const id of order) {
+    const switched = variants[id].product !== product;
+    product = variants[id].product;
+    const settle = switched ? SWITCH_SETTLE : SETTLE;
+    slots.push({ id, round, switched, settle, from: at, to: at + settle + MEASURE });
+    at += settle + MEASURE;
+  }
+}
+const state = () => {
+  const started = Number(sessionStorage.getItem('started') || 0);
+  if (!started) return { variant: 15, phase: 1, round: 1, last: null, down: false };
+  const t = (Date.now() - started) / 1000;
+  const i = slots.findIndex((s) => t < s.to);
+  const slot = slots[i < 0 ? slots.length - 1 : i];
+  const last = i < 0 ? slots[slots.length - 1] : slots[i - 1] || null;
+  if (i < 0) return { variant: slot.id, phase: 2, round: slot.round, last, down: false };
+  return { variant: slot.id, phase: t - slot.from < slot.settle ? 0 : 1, round: slot.round, last,
+           down: slot.switched && t - slot.from < DOWN };
+};
+
+function encode(s) {
+  const bits = [];
+  const put = (value, width) => { for (let i = width - 1; i >= 0; i--) bits.push((value >> i) & 1); };
+  const last = s.last ? variants[s.last.id] : null;
+  put(0xa5, 8); put(s.variant, 4); put(s.phase, 2); put(s.round, 3); put(s.variant === 0 || s.variant === 15 ? 0 : 1, 2);
+  put(last ? 1 : 0, 1); put(s.last ? s.last.id : 0, 4); put(s.last ? s.last.round : 0, 3);
+  put(last ? last.cpu : 0, 12); put(last ? last.mb : 0, 12); put(last ? 9 : 0, 7); put(last ? 4 : 0, 7);
+  let crc = 0;
+  for (const bit of bits) { crc ^= bit ? 0x80 : 0; crc = crc & 0x80 ? ((crc << 1) ^ 0x07) & 0xff : (crc << 1) & 0xff; }
+  put(crc, 8);
+  while (bits.length < 78) bits.push(0);
+  return bits;
+}
+
+const canvas = document.createElement('canvas');
+canvas.width = W; canvas.height = H;
+const g = canvas.getContext('2d', { alpha: false });
+let white = false, clicks = 0, frame = 0;
+function draw() {
+  const s = state();
+  g.fillStyle = '#606060'; g.fillRect(0, 0, W, H);
+  for (let x = 0; x < 80; x++) {
+    for (let y = 0; y < 8; y++) {
+      const v = (Math.imul(x * 31 + y * 17 + frame, 2654435761) >>> 24);
+      g.fillStyle = `rgb(${v},${255 - v},${v})`;
+      g.fillRect(W * 0.02 + x * 15, H * 0.66 + y * 26, 15, 26);
+    }
+  }
+  g.fillStyle = white ? '#fff' : '#000';
+  g.fillRect(W * 0.56, H * 0.05, W * 0.42, H * 0.55);
+  encode(s).forEach((bit, i) => {
+    g.fillStyle = bit ? '#fff' : '#000';
+    g.fillRect(W * (0.02 + (i % 13) * 0.033), H * (0.04 + Math.floor(i / 13) * 0.055), W * 0.033, H * 0.055);
+  });
+  frame++;
+}
+setInterval(draw, 16);
+
+document.getElementById('stage').addEventListener('mousedown', (event) => {
+  const s = state();
+  if (!sessionStorage.getItem('started')) {
+    if (++clicks === 3) sessionStorage.setItem('started', String(Date.now()));
+    setTimeout(() => { white = !white; }, 20);
+    return;
+  }
+  const v = variants[s.variant];
+  clicks++;
+  if (v.dropEvery && clicks % v.dropEvery === 0) return;
+  setTimeout(() => { white = !white; }, v.delay);
+});
+
+let connection = null;
+async function connect() {
+  const a = new RTCPeerConnection(), b = new RTCPeerConnection();
+  connection = [a, b];
+  a.onicecandidate = (e) => e.candidate && b.addIceCandidate(e.candidate);
+  b.onicecandidate = (e) => e.candidate && a.addIceCandidate(e.candidate);
+  const stream = canvas.captureStream(60);
+  const sender = a.addTransceiver(stream.getVideoTracks()[0], { direction: 'sendonly', streams: [stream] });
+  const h264 = RTCRtpSender.getCapabilities('video').codecs.filter((c) => /h264/i.test(c.mimeType));
+  if (h264.length) sender.setCodecPreferences(h264);
+  b.ontrack = (e) => { document.getElementById('screen').srcObject = new MediaStream([e.track]); };
+  await a.setLocalDescription();
+  await b.setRemoteDescription(a.localDescription);
+  await b.setLocalDescription();
+  await a.setRemoteDescription(b.localDescription);
+}
+setInterval(() => {
+  const down = state().down;
+  if (down && connection) {
+    connection.forEach((pc) => pc.close());
+    connection = null;
+    document.getElementById('screen').srcObject = null;
+  } else if (!down && !connection) connect();
+}, 200);
+</script>
