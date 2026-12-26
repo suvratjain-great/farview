@@ -42,7 +42,8 @@ function parseArgs(argv) {
       const [label, rest] = argv[++i].split('=');
       const [bin, web] = rest.split(',');
       out.build.push({ name: label, bin: path.resolve(bin), web: path.resolve(web) });
-    } else if (name === 'keep-going' || name === 'keep-pictures' || name === 'audio') out[name] = true;
+    } else if (name === 'keep-going' || name === 'keep-pictures' || name === 'audio' ||
+      name === 'short') out[name] = true;
     else out[name] = argv[++i];
   }
   return out;
@@ -342,7 +343,7 @@ async function phase(ctx, prefix, seconds, warm, body) {
 
 async function idlePhase(ctx) {
   ctx.app.send('mode idle');
-  const s = await phase(ctx, 'idle', 14, 2);
+  const s = await phase(ctx, 'idle', args.short ? 8 : 14, args.short ? 1 : 2);
   ctx.m['idle.latency_ms_p50'] = quantile(s.lat, 0.5);
   ctx.m['idle.latency_ms_p95'] = quantile(s.lat, 0.95);
   ctx.m['idle.changes_missed_pct'] = s.commits ? 100 * (1 - s.lat.length / s.commits) : null;
@@ -354,7 +355,7 @@ async function inputPhase(ctx) {
   await sleep(1500);
   const keys0 = await page.eval('window.__bench.keys.length');
   const app0 = app.keyTimes.length ? app.keyTimes[app.keyTimes.length - 1].key : 0;
-  const presses = 40;
+  const presses = args.short ? 24 : 40;
   let n = 0;
   await phase(ctx, 'input', 0, 0, async () => {
     let gap = 7;
@@ -392,7 +393,7 @@ async function inputPhase(ctx) {
 
 async function scrollPhase(ctx) {
   ctx.app.send('mode scroll');
-  const s = await phase(ctx, 'scroll', 15, 4);
+  const s = await phase(ctx, 'scroll', args.short ? 10 : 15, args.short ? 3 : 4);
   const m = ctx.m;
   m['scroll.latency_ms_p50'] = quantile(s.lat, 0.5);
   m['scroll.latency_ms_p95'] = quantile(s.lat, 0.95);
@@ -550,12 +551,12 @@ async function oneRun(tools, sway, link, build, profile, rep, scenarios, serial)
     if (scenarios.has('quality')) await qualityPhase(ctx);
     if (scenarios.has('files')) await transferPhase(ctx);
     if (scenarios.has('blackout')) {
-      await blackoutPhase(ctx, 3, profile, rep);
+      if (!args.short) await blackoutPhase(ctx, 3, profile, rep);
       await blackoutPhase(ctx, 12, profile, rep);
     }
     if (scenarios.has('restart')) {
       await restartPhase(ctx, 3);
-      await restartPhase(ctx, 20);
+      if (!args.short) await restartPhase(ctx, 20);
     }
     m['host.peak_rss_mb'] = procUsage(ctx.host.pid).peakMB;
     const stats = link.expect(/^stats/);
@@ -575,7 +576,7 @@ async function main() {
   if (args.build.length < 1) {
     console.error('usage: run.mjs --build name=/path/to/host,/path/to/web [--build ...]\n' +
       '  [--profiles lan,wan,...] [--reps 5] [--scenarios idle,input,scroll,quality,files,restart]\n' +
-      '  [--size 1280x720] [--out results.jsonl] [--work /tmp/fvbench]');
+      '  [--short] [--audio] [--size 1280x720] [--out results.jsonl] [--work /tmp/fvbench]');
     process.exit(2);
   }
   fs.mkdirSync(WORK, { recursive: true });
