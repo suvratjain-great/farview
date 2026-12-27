@@ -1,15 +1,13 @@
+import CryptoKit
 import Foundation
 
 extension HostHTTPServer {
     private static let directCookieName = "tr_direct"
-    private static let authWindowSeconds: TimeInterval = 60
-    private static let authMaxFailures = 5
-    private static let authMaxTrackedPeers = 256
 
     // MARK: - Direct Network (LAN / VPN) Handler
 
     func httpResponseDirect(to request: HTTPRequest) async -> HostResponse {
-        guard directConfig.enabled, !directConfig.token.isEmpty else {
+        guard directConfig.enabled, DirectNetworkConfig.isStrongToken(directConfig.token), !cookieKey.isEmpty else {
             return .error("Direct Network is disabled.", status: 403)
         }
         let headers = request.headers
@@ -21,19 +19,27 @@ extension HostHTTPServer {
         // Direct Network listener is plain HTTP exposed directly on LAN/VPN; never trust
         // client-supplied X-Forwarded-Proto or X-Forwarded-For headers.
         let origin = "http://" + host
-        let peerIP = request.clientIP
+        let peerIP = NetAddress.strip(request.clientIP)
+
+        // Signing in from this Mac is harmless; controlling it from itself is not.
+        if accessPolicy.restrictsThisMachine,
+           !HostAccessPolicy.thisMachineMayUse(request.method, request.path),
+           !(request.method == "POST" && request.path == "/api/auth"),
+           accessPolicy.isOwnAddress(peerIP) {
+            return .error("Open Farview from another device.", status: 403)
+        }
 
         // Short QR/link bootstrap: GET /T/<token> or /t/<token> sets HttpOnly cookie and redirects to /.
         if request.method == "GET",
            (request.path.hasPrefix("/T/") || request.path.hasPrefix("/t/")) {
             let pathToken = String(request.path.dropFirst(3))
             if !pathToken.isEmpty && !pathToken.contains("/") {
-                if let retryAfter = rateLimitRetryAfter(peerIP) {
+                if let retryAfter = authLimiter.retryAfter(peerIP, tokenAttempt: true) {
                     return rateLimitedResponse(retryAfter: retryAfter)
                 }
                 let matchedToken = directConfig.token
                 if DirectNetworkConfig.tokenMatches(pathToken, expected: matchedToken) {
-                    clearAuthFailures(peerIP)
+                    authLimiter.recordSuccess(peerIP)
                     return HostResponse(
                         status: 302,
                         headers: [
@@ -46,7 +52,7 @@ extension HostHTTPServer {
                         ]
                     )
                 }
-                recordAuthFailure(peerIP)
+                authLimiter.recordFailure(peerIP)
                 return HostResponse(
                     status: 302,
                     headers: [
@@ -62,16 +68,17 @@ extension HostHTTPServer {
         // One-click QR / link bootstrap: GET /?token=<secret> sets HttpOnly cookie and strips token from URL.
         if request.method == "GET" && !request.path.hasPrefix("/api/"),
            let queryToken = request.query["token"], !queryToken.isEmpty {
-            if let retryAfter = rateLimitRetryAfter(peerIP) {
+            if let retryAfter = authLimiter.retryAfter(peerIP, tokenAttempt: true) {
                 return rateLimitedResponse(retryAfter: retryAfter)
             }
             let matchedToken = directConfig.token
             if DirectNetworkConfig.tokenMatches(queryToken, expected: matchedToken) {
-                clearAuthFailures(peerIP)
+                authLimiter.recordSuccess(peerIP)
+                guard await request.authorize(client: peerIP) else { return Self.busyResponse() }
                 let base = await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP, hostHeader: host, inlineStatus: true)
                 return makeBootstrapResponse(base: base, path: request.path, token: matchedToken)
             }
-            recordAuthFailure(peerIP)
+            authLimiter.recordFailure(peerIP)
         }
 
         // Handle POST /api/auth before checking cookie.
@@ -85,14 +92,14 @@ extension HostHTTPServer {
         var authenticated = false
         var clearStaleCookie = false
         if let cookieValue = extractDirectCookie(request) {
-            if let retryAfter = rateLimitRetryAfter(peerIP) {
+            if let retryAfter = authLimiter.retryAfter(peerIP, tokenAttempt: false) {
                 return rateLimitedResponse(retryAfter: retryAfter)
             }
-            if !directConfig.token.isEmpty && DirectNetworkConfig.constantTimeEqual(cookieValue, directConfig.token) {
+            if DirectNetworkConfig.constantTimeEqual(cookieValue, directCookieValue(for: directConfig.token)) {
                 authenticated = true
             } else {
-                recordAuthFailure(peerIP)
-                if let retryAfter = rateLimitRetryAfter(peerIP) {
+                authLimiter.recordFailure(peerIP)
+                if let retryAfter = authLimiter.retryAfter(peerIP, tokenAttempt: false) {
                     return rateLimitedResponse(retryAfter: retryAfter, clearCookie: true)
                 }
                 clearStaleCookie = true
@@ -105,6 +112,9 @@ extension HostHTTPServer {
         }
         if request.path == "/api/peers" {
             return .error("Tailnet access required.", status: 403)
+        }
+        if authenticated {
+            guard await request.authorize(client: peerIP) else { return Self.busyResponse() }
         }
 
         let resp = await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP, hostHeader: host, inlineStatus: authenticated)
@@ -140,18 +150,6 @@ extension HostHTTPServer {
         )
     }
 
-    private func rateLimitRetryAfter(_ peerIP: String) -> Int? {
-        let now = Date()
-        let recentPeer = (authFailures[peerIP] ?? []).filter { now.timeIntervalSince($0) < Self.authWindowSeconds }
-        authFailures[peerIP] = recentPeer.isEmpty ? nil : recentPeer
-
-        guard recentPeer.count >= Self.authMaxFailures, let oldest = recentPeer.first else {
-            return nil
-        }
-        let remaining = Int(ceil(Self.authWindowSeconds - now.timeIntervalSince(oldest)))
-        return max(1, min(Int(Self.authWindowSeconds), remaining))
-    }
-
     private func rateLimitedResponse(retryAfter: Int, clearCookie: Bool = false) -> HostResponse {
         var extra = ["Retry-After": String(retryAfter)]
         if clearCookie { extra["Set-Cookie"] = makeClearDirectCookie() }
@@ -163,33 +161,12 @@ extension HostHTTPServer {
         )
     }
 
-    private func recordAuthFailure(_ peerIP: String) {
-        let now = Date()
-        if authFailures[peerIP] == nil && authFailures.count >= Self.authMaxTrackedPeers {
-            for (ip, stamps) in authFailures {
-                let kept = stamps.filter { now.timeIntervalSince($0) < Self.authWindowSeconds }
-                authFailures[ip] = kept.isEmpty ? nil : kept
-            }
-            if authFailures.count >= Self.authMaxTrackedPeers,
-               let oldestIP = authFailures.min(by: { ($0.value.last ?? .distantPast) < ($1.value.last ?? .distantPast) })?.key {
-                authFailures.removeValue(forKey: oldestIP)
-            }
-        }
-        var recent = (authFailures[peerIP] ?? []).filter { now.timeIntervalSince($0) < Self.authWindowSeconds }
-        recent.append(now)
-        authFailures[peerIP] = recent
-    }
-
-    private func clearAuthFailures(_ peerIP: String) {
-        authFailures[peerIP] = nil
-    }
-
     func clearAllAuthFailures() {
-        authFailures.removeAll()
+        authLimiter = DirectAuthLimiter()
     }
 
     private func handleDirectAuth(_ request: HTTPRequest, peerIP: String) async -> HostResponse {
-        if let retryAfter = rateLimitRetryAfter(peerIP) {
+        if let retryAfter = authLimiter.retryAfter(peerIP, tokenAttempt: true) {
             return rateLimitedResponse(retryAfter: retryAfter)
         }
         let body: Data
@@ -210,15 +187,15 @@ extension HostHTTPServer {
         guard let dict = try? JSONObject.decode(body), let token = dict["token"] as? String else {
             return .error("Enter the passcode to connect.", status: 400, authRequired: true)
         }
-        if let retryAfter = rateLimitRetryAfter(peerIP) {
+        if let retryAfter = authLimiter.retryAfter(peerIP, tokenAttempt: true) {
             return rateLimitedResponse(retryAfter: retryAfter)
         }
         let candidate = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard DirectNetworkConfig.tokenMatches(candidate, expected: directConfig.token) else {
-            recordAuthFailure(peerIP)
+            authLimiter.recordFailure(peerIP)
             return .error("Incorrect passcode.", status: 401, authRequired: true)
         }
-        clearAuthFailures(peerIP)
+        authLimiter.recordSuccess(peerIP)
         do {
             return try .json(["ok": true], status: 200, extraHeaders: [
                 "Set-Cookie": makeDirectCookie(token: directConfig.token)
@@ -240,8 +217,17 @@ extension HostHTTPServer {
         return nil
     }
 
+    /// The session cookie is an HMAC of the access token: the token itself is
+    /// not kept in the browser, and rotating it signs every browser out.
+    func directCookieValue(for token: String) -> String {
+        let key = SymmetricKey(data: Data(cookieKey.utf8))
+        let message = Data("farview-direct-cookie-v1:\(token)".utf8)
+        let code = HMAC<SHA256>.authenticationCode(for: message, using: key)
+        return code.map { String(format: "%02x", $0) }.joined()
+    }
+
     private func makeDirectCookie(token: String) -> String {
-        "\(Self.directCookieName)=\(token); HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000"
+        "\(Self.directCookieName)=\(directCookieValue(for: token)); HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000"
     }
 
     private func makeClearDirectCookie() -> String {

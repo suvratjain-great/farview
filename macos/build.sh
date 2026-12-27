@@ -79,6 +79,8 @@ cp Packaging/Farview.icns "$app/Contents/Resources/"
 cp Packaging/org.farview.daemon.plist "$app/Contents/Library/LaunchDaemons/"
 cp "$products/Farview" "$app/Contents/MacOS/"
 rsync -a --delete ../web/ "$app/Contents/Resources/Web/"
+# web/about.html points at these.
+cp ../LICENSE ../NOTICE.md ../THIRD_PARTY_LICENSES.md "$app/Contents/Resources/"
 
 if [[ "$configuration" == "release" ]]; then
     # Served dynamically (180x180 PNG cached from Farview.icns) by Server.swift.

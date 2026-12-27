@@ -123,7 +123,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return (entry.url, entry.name)
                 }
             },
-            localKeyURL: localKeyURL
+            localKeyURL: localKeyURL,
+            cookieKeyURL: localKeyURL.map { _ in
+                SettingsStore.defaultURL.deletingLastPathComponent().appendingPathComponent("direct.key")
+            }
         )
         host.onDirectConfigChanged = { [server] config, done in
             guard let server else { done(nil); return }

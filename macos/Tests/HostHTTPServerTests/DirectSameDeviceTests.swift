@@ -155,7 +155,7 @@ final class DirectSameDeviceTests: XCTestCase {
         XCTAssertEqual(tsRemoteOffer.status, 400)
     }
 
-    func testTCPDirectServerAllowsLocalForwarderWhileEnforcingAuthAndLocalSelf() async throws {
+    func testTCPDirectServerRefusesControlFromThisMac() async throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("Farview-same-device-\(UUID())")
         let webRoot = root.appendingPathComponent("web")
         try FileManager.default.createDirectory(at: webRoot, withIntermediateDirectories: true)
@@ -163,7 +163,7 @@ final class DirectSameDeviceTests: XCTestCase {
             .write(to: webRoot.appendingPathComponent("index.html"))
 
         let directPort = try unusedPort()
-        let token = "A3K9M7"
+        let token = "same-device-contract-code"
         let host = await MainActor.run { () -> HostController in
             let controller = HostController()
             controller.directConfig = DirectNetworkConfig(enabled: true, port: directPort, token: token)
@@ -194,7 +194,8 @@ final class DirectSameDeviceTests: XCTestCase {
             let html = String(decoding: page.body, as: UTF8.self)
             XCTAssertTrue(html.contains("\"sameDevice\":false"), "initial status HTML on direct port should set sameDevice:false")
 
-            let authHeaders = ["Cookie": "tr_direct=\(token)"]
+            let session = await srv.directCookieValue(for: token)
+            let authHeaders = ["Cookie": "tr_direct=\(session)"]
             let statusResp = try request("/api/status", hostHeader: forwardedHost, headers: authHeaders, on: directPort)
             XCTAssertEqual(statusResp.status, 200)
             let statusJSON = try parseJSON(statusResp.body)
@@ -225,7 +226,7 @@ final class DirectSameDeviceTests: XCTestCase {
                 body: Data("{}".utf8),
                 on: directPort
             )
-            XCTAssertEqual(offerResp.status, 400, "direct offer over loopback must pass 409 guard")
+            XCTAssertEqual(offerResp.status, 403, "a program on this Mac must not control it")
         }
 
         // Local listener retains sameDevice == true and 409 offer rejection.
@@ -243,7 +244,7 @@ final class DirectSameDeviceTests: XCTestCase {
             body: Data("{}".utf8),
             on: localPort
         )
-        XCTAssertEqual(localOffer.status, 409)
+        XCTAssertEqual(localOffer.status, 403)
 
         let sessionCount = await MainActor.run { host.media.sessionCount }
         XCTAssertEqual(sessionCount, 0)

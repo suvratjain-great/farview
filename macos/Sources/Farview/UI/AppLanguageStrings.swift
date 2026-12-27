@@ -26,6 +26,7 @@ extension AppLanguage {
     // English-only technical/backend errors (AppLanguage.t falls back to "en" automatically).
     private static let englishOnlyStrings: [String: String] = [
         "direct.noInterface": "No active network connection",
+        "direct.unencrypted": "Plain HTTP, not encrypted. Trusted networks only.",
         "devices.errorTitle": "Could not load devices",
         "update.checkFailedTitle": "Update check failed",
         "alert.openFailed": "Could not open {name}",

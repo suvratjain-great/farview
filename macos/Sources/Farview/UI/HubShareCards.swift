@@ -557,8 +557,8 @@ final class DirectShareCard: NSObject {
         } else {
             aiRow.isHidden = true
             if state.directEnabled {
-                subtitleLabel.stringValue = lang.t("direct.active")
-                subtitleLabel.textColor = .secondaryLabelColor
+                subtitleLabel.stringValue = lang.t("direct.unencrypted")
+                subtitleLabel.textColor = .systemOrange
             } else {
                 subtitleLabel.stringValue = lang.t("direct.inactive")
                 subtitleLabel.textColor = .secondaryLabelColor

@@ -37,29 +37,35 @@ struct DirectNetworkConfig: Equatable, Sendable {
     }
 
     private static let crockfordAlphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ".utf8)
-    static let shortTokenLength = 6
+    /// 26 Crockford base32 characters: 130 random bits.
+    static let generatedTokenLength = 26
+    /// Shortest and longest accepted custom token (URL-safe characters).
+    static let minTokenLength = 22
+    static let maxTokenLength = 64
 
     static func generateToken() -> String {
-        var bytes = [UInt8](repeating: 0, count: shortTokenLength)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        var chars = [UInt8]()
-        chars.reserveCapacity(shortTokenLength)
-        for b in bytes {
-            chars.append(crockfordAlphabet[Int(b & 31)])
-        }
-        return String(decoding: chars, as: UTF8.self)
+        var bytes = [UInt8](repeating: 0, count: generatedTokenLength)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { return "" }
+        return String(decoding: bytes.map { crockfordAlphabet[Int($0 & 31)] }, as: UTF8.self)
     }
 
-    static func isShortToken(_ token: String) -> Bool {
-        let bytes = Array(token.utf8)
-        guard bytes.count == shortTokenLength else { return false }
-        for b in bytes {
-            if !crockfordAlphabet.contains(b) { return false }
-        }
-        return true
+    static func isGeneratedToken(_ token: String) -> Bool {
+        token.utf8.count == generatedTokenLength && token.utf8.allSatisfy { crockfordAlphabet.contains($0) }
     }
 
-    static func normalizeShortCandidate(_ candidate: String) -> String {
+    static func isStrongToken(_ token: String) -> Bool {
+        (minTokenLength...maxTokenLength).contains(token.utf8.count) && token.utf8.allSatisfy(isURLSafe)
+    }
+
+    private static func isURLSafe(_ byte: UInt8) -> Bool {
+        switch byte {
+        case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x2D, 0x5F: return true
+        default: return false
+        }
+    }
+
+    /// Generated tokens may be typed by hand: case, spacing and look-alikes are ignored.
+    static func normalizeGeneratedCandidate(_ candidate: String) -> String {
         var out = [UInt8]()
         out.reserveCapacity(candidate.utf8.count)
         for raw in candidate.utf8 {
@@ -76,8 +82,8 @@ struct DirectNetworkConfig: Equatable, Sendable {
     }
 
     static func tokenMatches(_ candidate: String, expected: String) -> Bool {
-        if isShortToken(expected) {
-            return constantTimeEqual(normalizeShortCandidate(candidate), expected)
+        if isGeneratedToken(expected) {
+            return constantTimeEqual(normalizeGeneratedCandidate(candidate), expected)
         }
         return constantTimeEqual(candidate, expected)
     }
@@ -101,6 +107,8 @@ struct DirectNetworkInterface: Equatable, Sendable {
 }
 
 enum DirectNetwork {
+    static let plaintextWarning = "WARNING: Direct Network is plain HTTP and is NOT encrypted. Anyone on the network path can read the access link, and can intercept or take over the session. Use it only on a LAN you trust or inside a VPN; never forward the port to the internet."
+
     static func interfaces() -> [DirectNetworkInterface] {
         enumerateInterfaces(collectLinkLocal: false).active
     }
@@ -198,6 +206,8 @@ enum DirectNetwork {
             let ip = String(cString: hostBuffer)
             let isLinkLocal = isLinkLocalIPv4(ip)
             if !isLinkLocal && isExcludedIPv4(ip) { continue }
+            // Direct Network serves private and CGNAT addresses only.
+            if !NetAddress.isPrivate(ip) { continue }
             if isLinkLocal && !collectLinkLocal { continue }
             guard !seen.contains(ip) else { continue }
             seen.append(ip)
@@ -230,14 +240,14 @@ enum DirectNetwork {
     }
 
     static func shareURL(ip: String, port: UInt16, token: String) -> String {
-        if DirectNetworkConfig.isShortToken(token) {
+        if DirectNetworkConfig.isGeneratedToken(token) {
             return "http://\(ip):\(port)/t/\(token)"
         }
         return "http://\(ip):\(port)/?token=\(token)"
     }
 
     static func qrURL(ip: String, port: UInt16, token: String) -> String {
-        if DirectNetworkConfig.isShortToken(token) {
+        if DirectNetworkConfig.isGeneratedToken(token) {
             return "HTTP://\(ip):\(port)/T/\(token)"
         }
         return shareURL(ip: ip, port: port, token: token)
@@ -411,10 +421,18 @@ enum SettingsStore {
         return support.appending(path: "Farview/settings.json")
     }
 
-    static func loadDirectNetwork(
-        from url: URL = defaultURL,
-        tailscaleInstalled: () -> Bool = { TSAccess.isInstalled() }
-    ) -> DirectNetworkConfig {
+    /// Direct Network is off unless the settings say otherwise. A short passcode
+    /// saved by an earlier build is dropped and leaves it off.
+    static func loadDirectNetwork(from url: URL = defaultURL) -> DirectNetworkConfig {
+        var config = loadStoredDirectNetwork(from: url)
+        if !config.token.isEmpty && !DirectNetworkConfig.isStrongToken(config.token) {
+            config.token = ""
+            config.enabled = false
+        }
+        return config
+    }
+
+    private static func loadStoredDirectNetwork(from url: URL) -> DirectNetworkConfig {
         let root = readDictionary(from: url)
         if let sub = root["directNetwork"] as? [String: Any] {
             if var decoded = DirectNetworkConfig(dictionary: sub) {
@@ -428,7 +446,7 @@ enum SettingsStore {
                 return DirectNetworkConfig(enabled: enabled, port: port, token: token)
             }
         }
-        return DirectNetworkConfig(enabled: !tailscaleInstalled())
+        return DirectNetworkConfig()
     }
 
     static func saveDirectNetwork(_ config: DirectNetworkConfig, to url: URL = defaultURL) throws {

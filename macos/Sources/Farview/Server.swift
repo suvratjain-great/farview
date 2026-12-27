@@ -94,7 +94,10 @@ actor HostHTTPServer {
     var directConfig = DirectNetworkConfig()
     private var directBoundPort: UInt16 = 0
     private var directGeneration: UInt64 = 0
-    var authFailures: [String: [Date]] = [:]
+    var authLimiter = DirectAuthLimiter()
+    /// Key for Direct Network session cookies. It never leaves this Mac.
+    let cookieKey: String
+    let accessPolicy: HostAccessPolicy
 
     private let webRoot: URL
     private let handler: Handler
@@ -158,8 +161,12 @@ actor HostHTTPServer {
             TailscaleProxyPeer.isTrustedLoopbackProxy(clientIP: $0, clientPort: $1, serverPort: $2)
         },
         localKey: String = LocalKeyStore.generateKey(),
-        localKeyURL: URL? = nil
+        localKeyURL: URL? = nil,
+        accessPolicy: HostAccessPolicy = .standard,
+        cookieKeyURL: URL? = nil
     ) {
+        self.accessPolicy = accessPolicy
+        self.cookieKey = Self.loadCookieKey(from: cookieKeyURL)
         self.pacer = pacer
         self.listener = TailHTTPServer(host: "127.0.0.1", port: port, pacer: pacer)
         self.webRoot = webRoot
@@ -170,6 +177,18 @@ actor HostHTTPServer {
         self.tailscaleProxyVerifier = tailscaleProxyVerifier
         self.localKey = localKey
         self.localKeyURL = localKeyURL
+    }
+
+    /// Stored so browsers stay signed in across restarts; without a URL it lasts until the host stops.
+    private static func loadCookieKey(from url: URL?) -> String {
+        if let url, let stored = LocalKeyStore.read(from: url) { return stored }
+        let key = LocalKeyStore.generateKey()
+        if let url, !key.isEmpty { try? LocalKeyStore.write(key, to: url) }
+        return key
+    }
+
+    static func busyResponse() -> HostResponse {
+        .error("Too many requests are running. Try again shortly.", status: 429, extraHeaders: ["Retry-After": "1"])
     }
 
     func setRemoteURL(_ url: URL?) {
@@ -184,9 +203,12 @@ actor HostHTTPServer {
     }
 
     private func syncAdvertiser() {
+        // Advertising on the LAN is part of Direct Network: nothing is sent
+        // unless the user turned it on.
+        let directActive = directConfig.enabled && directBoundPort > 0
         directAdvertiser.sync(
-            remoteURL: remoteAvailable ? remoteOrigin : nil,
-            directPort: directConfig.enabled ? directBoundPort : nil
+            remoteURL: directActive && remoteAvailable ? remoteOrigin : nil,
+            directPort: directActive ? directBoundPort : nil
         )
     }
     func waitUntilListening() async throws { try await listener.waitUntilListening() }
@@ -261,7 +283,7 @@ actor HostHTTPServer {
         }
 
         // Start the new listener before stopping the existing one.
-        let newServer = TailHTTPServer(host: "0.0.0.0", port: config.port, reuse: true, pacer: pacer)
+        let newServer = TailHTTPServer(host: "0.0.0.0", port: config.port, reuse: true, pacer: pacer, privatePeersOnly: true)
         let newTask = Task {
             do { try await newServer.run { request in await self.httpResponseDirect(to: request) } }
             catch is CancellationError { }
@@ -348,6 +370,20 @@ actor HostHTTPServer {
 
         let clientIP = headers["x-forwarded-for"]?.split(separator: ",").last?
             .trimmingCharacters(in: .whitespaces)
+        if accessPolicy.restrictsThisMachine {
+            // The local key and this Mac's own tailnet address are open to any
+            // program running as the user. Neither may reach the desktop.
+            if local && !HostAccessPolicy.localKeyMayUse(request.method, request.path) {
+                return .error("The local management key cannot control this computer.", status: 403)
+            }
+            if !local && !HostAccessPolicy.thisMachineMayUse(request.method, request.path)
+                && accessPolicy.isOwnAddress(clientIP ?? "") {
+                return .error("Open Farview from another tailnet device.", status: 403)
+            }
+        }
+        guard await request.authorize(client: local ? "" : (clientIP ?? "")) else {
+            return Self.busyResponse()
+        }
         return await response(to: request, local: local, direct: false, origin: origin, clientIP: clientIP, hostHeader: host)
     }
 
@@ -452,8 +488,15 @@ actor HostHTTPServer {
         if path == "/" || path.hasPrefix("/display/") {
             return ("index.html", "text/html; charset=utf-8")
         }
-        // The bundle ships flat, read-only web assets.
+        // The bundle ships read-only web assets: flat files, plus the language packs.
         let file = String(path.dropFirst())
+        if file == "about.html" { return (file, "text/html; charset=utf-8") }
+        if file.hasPrefix("i18n/"), file.hasSuffix(".json") {
+            let language = file.dropFirst(5).dropLast(5)
+            guard !language.isEmpty,
+                  language.allSatisfy({ $0.isASCII && ($0.isLetter || $0 == "-") }) else { return nil }
+            return (file, "application/json")
+        }
         guard !file.contains("/") else { return nil }
         switch (file as NSString).pathExtension {
         case "js": return (file, "text/javascript")

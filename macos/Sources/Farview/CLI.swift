@@ -76,7 +76,7 @@ enum FarviewCLI {
           farview display add --width W --height H [--hidpi]
                                              Create a virtual display
           farview display remove          Remove the virtual display
-          farview direct on [--port N]    Enable Direct Network (LAN / VPN) listener
+          farview direct on [--port N]    Enable Direct Network (LAN / VPN, plain HTTP, not encrypted)
           farview direct off              Disable Direct Network listener
           farview direct rotate-token     Generate a new Direct Network access token
           farview wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC
@@ -333,6 +333,7 @@ enum FarviewCLI {
             let state = cfg.enabled ? "enabled" : "disabled"
             outKV("Direct:   ", state + " (port " + String(cfg.port) + "; starts on next `farview start`)")
             if cfg.enabled, !urls.isEmpty { printSectionC("URLs:", urls) }
+            if cfg.enabled { puts(DirectNetwork.plaintextWarning) }
             return 0
         case .transportError(let message):
             return fail(message)
@@ -346,6 +347,7 @@ enum FarviewCLI {
             outKV("Direct:   ", state + " (port " + String(port) + ")")
             let urls = strsVal(obj, "urls")
             if enabled, !urls.isEmpty { printSectionC("URLs:", urls) }
+            if enabled { puts(DirectNetwork.plaintextWarning) }
             return 0
         }
     }

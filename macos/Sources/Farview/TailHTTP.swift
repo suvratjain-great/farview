@@ -94,6 +94,12 @@ struct HTTPRequest: Sendable {
     let contentLength: Int?
     fileprivate let connection: TailHTTPConnection
 
+    /// Call once the sender is known: the connection is then never closed to make
+    /// room. False if `client` already has too many requests running.
+    func authorize(client: String) async -> Bool {
+        await connection.authorize(client: client)
+    }
+
     func nextBodyChunk() async throws -> Data? {
         try await connection.nextBodyChunk()
     }
@@ -194,18 +200,21 @@ actor TailHTTPServer {
     private let reuse: Bool
     private let timeout: TimeInterval
     private let pacer: HTTPTransferPacer
+    private let privatePeersOnly: Bool
+    private var slots = ConnectionSlots()
     private var listener: NWListener?
     private var startup: Result<Void, Error>?
     private var waiters: [CheckedContinuation<Void, Error>] = []
     private var stopWaiters: [CheckedContinuation<Void, Never>] = []
     private var stopping = false
     private var running: CheckedContinuation<Void, Error>?
-    private var connections: [UUID: NWConnection] = [:]
-    private var transfers: [UUID: Task<Void, Never>] = [:]
+    private var connections: [UInt64: NWConnection] = [:]
+    private var transfers: [UInt64: Task<Void, Never>] = [:]
     private(set) var listeningPort: UInt16?
 
-    init(host: String, port: UInt16, reuse: Bool = false, timeout: TimeInterval = 300, pacer: HTTPTransferPacer = .shared) {
+    init(host: String, port: UInt16, reuse: Bool = false, timeout: TimeInterval = 300, pacer: HTTPTransferPacer = .shared, privatePeersOnly: Bool = false) {
         self.host = host; self.port = port; self.reuse = reuse; self.timeout = timeout; self.pacer = pacer
+        self.privatePeersOnly = privatePeersOnly
     }
     func waitUntilListening() async throws {
         if let startup { return try startup.get() }
@@ -273,12 +282,23 @@ actor TailHTTPServer {
         }
     }
     private func accept(_ connection: NWConnection, handler: @escaping Handler) {
-        guard !stopping else { connection.cancel(); return }
-        let id = UUID()
+        var peer: String?
+        if case .hostPort(let peerHost, _) = connection.endpoint { peer = "\(peerHost)" }
+        // With privatePeersOnly, connections from other addresses are closed unread.
+        guard !stopping, !privatePeersOnly || peer.map({ NetAddress.isPrivate($0) }) == true else {
+            connection.cancel()
+            return
+        }
+        // Tailscale Serve connects from loopback for every client, so those are not capped by address.
+        let source = peer.map { NetAddress.isLoopback($0) ? "" : NetAddress.strip($0) } ?? ""
+        guard let admitted = slots.admit(source: source) else { connection.cancel(); return }
+        if let victim = admitted.evict { connections[victim]?.cancel() }
+        let id = admitted.id
         connections[id] = connection
         let queue = DispatchQueue(label: "Farview.TailHTTPConnection", qos: .userInitiated)
         let transfer = Task {
-            await TailHTTPConnection(connection, queue: queue, timeout: timeout, pacer: pacer).serve(handler)
+            await TailHTTPConnection(connection, queue: queue, timeout: timeout, pacer: pacer,
+                                     server: self, slot: id, remotePeer: !source.isEmpty).serve(handler)
             self.finished(id)
         }
         transfers[id] = transfer
@@ -290,11 +310,15 @@ actor TailHTTPServer {
         }
         connection.start(queue: queue)
     }
-    private func finished(_ id: UUID) {
+    private func finished(_ id: UInt64) {
         connections[id]?.stateUpdateHandler = nil
         connections[id] = nil
         transfers[id] = nil
+        slots.remove(id)
     }
+    fileprivate func slotRunning(_ id: UInt64) { slots.running(id) }
+    fileprivate func slotIdle(_ id: UInt64) { slots.idle(id) }
+    fileprivate func slotAuthorize(_ id: UInt64, client: String) -> Bool { slots.authorize(id, client: client) }
     func stop() async {
         stopping = true
         if let listener {
@@ -323,6 +347,11 @@ final class TailHTTPConnection: @unchecked Sendable {
     private let timeout: TimeInterval
     private let pacer: HTTPTransferPacer
     private let timer: DispatchSourceTimer
+    private let server: TailHTTPServer
+    private let slot: UInt64
+    private let remotePeer: Bool
+    /// Absolute limit on reading a request from a remote peer that has not signed in.
+    private var requestDeadline: DispatchTime?
     private var buffer = Data()
     private var eof = false
     private var remaining = 0
@@ -333,7 +362,11 @@ final class TailHTTPConnection: @unchecked Sendable {
     private var expectContinue = false
     struct FramingError: Error { let status: Int }
 
-    init(_ connection: NWConnection, queue: DispatchQueue, timeout: TimeInterval, pacer: HTTPTransferPacer = .shared) {
+    init(_ connection: NWConnection, queue: DispatchQueue, timeout: TimeInterval, pacer: HTTPTransferPacer = .shared,
+         server: TailHTTPServer, slot: UInt64, remotePeer: Bool) {
+        self.server = server
+        self.slot = slot
+        self.remotePeer = remotePeer
         self.connection = connection
         self.timeout = timeout
         self.pacer = pacer
@@ -343,7 +376,9 @@ final class TailHTTPConnection: @unchecked Sendable {
     }
     private func receive() async throws {
         guard !eof else { throw FramingError(status: 400) }
-        if timeout > 0 { timer.schedule(deadline: .now() + timeout) }
+        var wake = timeout > 0 ? DispatchTime.now() + timeout : DispatchTime.distantFuture
+        if let limit = requestDeadline, limit < wake { wake = limit }
+        timer.schedule(deadline: wake)
         let (data, complete): (Data?, Bool) = try await withCheckedThrowingContinuation { continuation in
             connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, complete, error in
                 self.timer.schedule(deadline: .distantFuture)
@@ -634,10 +669,17 @@ final class TailHTTPConnection: @unchecked Sendable {
             }
         } else if !response.body.isEmpty { try await send(response.body) }
     }
+    fileprivate func authorize(client: String) async -> Bool {
+        guard await server.slotAuthorize(slot, client: client) else { return false }
+        requestDeadline = nil
+        return true
+    }
     func serve(_ handler: TailHTTPServer.Handler) async {
         defer { timer.cancel(); connection.cancel() }
         while true {
             let request: HTTPRequest
+            // A remote peer gets 30 s for the request head and, until it signs in, 30 s for the body.
+            requestDeadline = remotePeer ? DispatchTime.now() + 30 : nil
             do {
                 let rawHeader = try await block(until: Self.headerEnd, limit: 32768, status: 431)
                 request = try parseRequest(rawHeader)
@@ -648,7 +690,10 @@ final class TailHTTPConnection: @unchecked Sendable {
                 }
                 return
             }
+            await server.slotRunning(slot)
+            if remotePeer { requestDeadline = DispatchTime.now() + 30 }
             let response = await handler(request)
+            requestDeadline = nil
             let close = !bodyComplete || bodyFailed || Self.wantsClose(request)
             let sent: Bool
             do {
@@ -666,6 +711,7 @@ final class TailHTTPConnection: @unchecked Sendable {
                 }
                 return
             }
+            await server.slotIdle(slot)
         }
     }
 }

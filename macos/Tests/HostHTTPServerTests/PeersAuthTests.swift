@@ -104,7 +104,7 @@ final class PeersAuthTests: XCTestCase {
         )
 
         let directPort = try unusedPort()
-        let directToken = "A3K9M7"
+        let directToken = "peers-contract-passcode"
         let host = await MainActor.run { () -> HostController in
             let controller = HostController()
             controller.access = TSAccess(
@@ -164,10 +164,11 @@ final class PeersAuthTests: XCTestCase {
         try assertPeerPayload(tsResp.body)
 
         // 3. Direct Network authenticated remote request -> 403
+        let session = await srv.directCookieValue(for: directToken)
         let directAuthResp = try request(
             "/api/peers",
             hostHeader: "127.0.0.1:\(directPort)",
-            headers: ["Cookie": "tr_direct=\(directToken)"],
+            headers: ["Cookie": "tr_direct=\(session)"],
             on: directPort
         )
         XCTAssertEqual(directAuthResp.status, 403)
