@@ -24,6 +24,50 @@ own local network, with no relay server and no account beyond Tailscale's.
 
 Set it up while you can still reach both computers in person.
 
+## Download and install
+
+Get the files from **[the latest release](../../releases/latest)**. None of them
+is code-signed, so Windows and macOS warn you the first time.
+
+**Every computer:** install [Tailscale](https://tailscale.com/download), sign in,
+and turn on **MagicDNS** and **HTTPS Certificates** in the
+[admin console](https://login.tailscale.com/admin/dns). You only install Farview
+on computers you want to control; to connect to one, open its address in a browser.
+
+### Windows 10 or 11 (x64)
+
+1. Download `Farview-2.5.0-windows-x64-setup.exe` and run it. Click **More info**,
+   then **Run anyway**.
+2. Keep **Allow remote unlock & UAC control** ticked.
+3. Right-click the Tailscale icon by the clock, then **Preferences**,
+   **Run unattended**.
+4. Open Farview. It shows the address and a QR code.
+
+If Windows Defender blocks the installer, do not override it: tell whoever sent
+you here.
+
+### macOS 13 or later (Apple Silicon)
+
+1. Download `Farview-macos-arm64.zip`, unzip it and drag **Farview** to Applications.
+2. Open it. When macOS blocks it, go to **System Settings > Privacy & Security**
+   and click **Open Anyway**.
+3. In the same settings page, allow Farview under **Screen Recording** and
+   **Accessibility**, then quit and reopen it. It shows the address and a QR code.
+
+### Linux (Ubuntu 24.04 or later, Debian; Wayland, not X11)
+
+Download the `.deb` for your processor (`amd64` for most PCs), then, in the folder
+it is in:
+
+```sh
+sudo apt install ./farview_2.5.0_amd64.deb
+sudo tailscale set --operator="$USER"
+systemctl --user enable --now farview-host.service
+farview status
+```
+
+On Sway, Hyprland and other wlroots desktops, also see [Start it](#start-it).
+
 ## What it does
 
 - Screen and system audio, with hardware H.264 / HEVC encoding where available
@@ -47,7 +91,8 @@ Which of these a particular computer offers depends on its desktop and hardware.
   **HTTPS Certificates** turned on in the
   [admin console](https://login.tailscale.com/admin/dns).
 
-There are no ready-made downloads. You build the installer yourself.
+Ready-made files are under [Download and install](#download-and-install). The rest of
+this page also covers building them yourself.
 
 ## Install on Linux
 
@@ -126,7 +171,7 @@ and a Windows SDK (not run for this fork):
    [Coming from TailRemote](#coming-from-tailremote)).
 2. Run `Farview-2.5.0-windows-x64-setup.exe`. The build is **not code-signed**,
    so Windows SmartScreen will warn: *More info*, then *Run anyway*, only for a
-   file you built yourself.
+   file you built yourself or got from this repository's releases.
 3. Farview installs to `C:\Program Files\Farview`, adds the `farview` command,
    and starts with your login.
 

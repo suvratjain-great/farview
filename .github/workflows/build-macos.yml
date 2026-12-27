@@ -5,12 +5,13 @@ on:
     branches: [mac, main]
     paths: ['macos/**', 'tailrtc/**', 'web/**', 'scripts/minify-web.py', 'scripts/minify_web_assets.py', '.github/workflows/build-macos.yml']
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-macos-${{ github.ref }}
+  group: build-macos-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

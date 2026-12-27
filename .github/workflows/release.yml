@@ -1,0 +1,83 @@
+name: Release
+
+# Builds all three systems and attaches the downloads to a release.
+# To publish again, change the number in .github/release-version and push.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/release-version']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    uses: ./.github/workflows/build-windows.yml
+  macos:
+    uses: ./.github/workflows/build-macos.yml
+  linux:
+    name: Linux .deb (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config \
+            libwayland-dev libdrm-dev wayland-protocols libpipewire-0.3-dev \
+            libssl-dev libpam0g-dev libsystemd-dev libei-dev libx264-dev libopenh264-7 \
+            libxkbcommon0 python3 dpkg-dev binutils
+      - name: Build, test and package
+        run: |
+          cmake -S linux -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-linux --parallel
+          ctest --test-dir build-linux --output-on-failure
+          ./linux/packaging/deb/build-deb.sh --binary build-linux/farview \
+            --version "$(cat .github/release-version)" --arch "${{ matrix.arch }}" --out-dir dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*.deb
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Collect the downloads
+        run: |
+          set -euo pipefail
+          for name in windows-x64-unsigned-packages Farview-macos-arm64 linux-amd64 linux-arm64; do
+            gh run download "$GITHUB_RUN_ID" -n "$name" -D "assets/$name"
+          done
+          mkdir out
+          find assets -type f -exec cp {} out/ \;
+          (cd out && sha256sum * > SHA256SUMS.txt)
+          ls -l out
+      - name: Create or update the release
+        run: |
+          set -euo pipefail
+          tag="v$(cat .github/release-version)"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" out/* --clobber
+          else
+            gh release create "$tag" out/* --target "$GITHUB_SHA" --title "Farview ${tag#v}" \
+              --notes "Downloads for Windows, macOS (Apple Silicon) and Linux. Install steps are on the repository's front page. None of these builds is code-signed, and none has yet been used on a real desktop."
+          fi
