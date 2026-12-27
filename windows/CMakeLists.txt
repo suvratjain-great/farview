@@ -324,6 +324,7 @@ if(FARVIEW_BUILD_TESTS)
 
   add_executable(test_body_flow tests/test_body_flow.cpp)
   target_include_directories(test_body_flow PRIVATE host)
+  target_compile_definitions(test_body_flow PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
   add_test(NAME test_body_flow COMMAND test_body_flow)
 
   add_executable(test_direct_network tests/test_direct_network.cpp)

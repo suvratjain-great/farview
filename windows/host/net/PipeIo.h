@@ -77,7 +77,7 @@ inline bool readFrame(HANDLE pipe, size_t limit, FrameHeader& header, std::vecto
 // One reader per pipe, for as long as the pipe is read.
 class FrameReader {
 public:
-    FrameReader(HANDLE pipe, size_t capacity) : pipe_(pipe), buffer_(std::max(capacity, kFrameHeader)) {}
+    FrameReader(HANDLE pipe, size_t capacity) : pipe_(pipe), buffer_((std::max)(capacity, kFrameHeader)) {}
     bool read(size_t limit, FrameHeader& header, std::vector<uint8_t>& payload) {
         if (!fill(kFrameHeader)) return false;
         uint8_t raw[kFrameHeader];
@@ -85,7 +85,7 @@ public:
         if (!decodeHeader(raw, limit, header)) return false;
         begin_ += kFrameHeader;
         payload.resize(header.length);
-        const size_t held = std::min<size_t>(header.length, end_ - begin_);
+        const size_t held = (std::min<size_t>)(header.length, end_ - begin_);
         if (held) std::memcpy(payload.data(), buffer_.data() + begin_, held);
         begin_ += held;
         // The rest of a large frame goes straight to where it is wanted.
