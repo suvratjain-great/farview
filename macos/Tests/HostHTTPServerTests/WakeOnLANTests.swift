@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import TailRemote
+@testable import Farview
 
 final class WakeOnLANTests: XCTestCase {
     func testMagicPacketExact102ByteFormat() {

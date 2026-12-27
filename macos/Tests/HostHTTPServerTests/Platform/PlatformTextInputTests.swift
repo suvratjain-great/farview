@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import XCTest
-@testable import TailRemote
+@testable import Farview
 
 @MainActor
 final class PlatformTextInputTests: XCTestCase {
