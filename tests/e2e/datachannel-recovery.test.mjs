@@ -303,6 +303,7 @@ test('real DataChannel loss recovers input while RTP stays connected', { timeout
     await exited;
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
-    await rm(profile, { recursive: true, force: true });
+    // Chrome can still be writing its profile for a moment after it exits.
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
