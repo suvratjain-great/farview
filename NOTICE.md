@@ -34,7 +34,7 @@ opt-in login after a reboot that locks the session at once.
 
 **macOS.** The same Direct Network rules as the other hosts, limits on what the
 local key and the Mac's own addresses may do, connection limits, and the files
-the current viewer needs. Not compiled or run since these changes.
+the current viewer needs. Built and tested automatically; not yet tried on a real Mac.
 
 **Viewer.** Keyboard capture in full screen, one-click shortcuts for the viewing
 machine, a warning on unencrypted connections, language packs served by the host,

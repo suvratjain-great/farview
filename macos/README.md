@@ -1,9 +1,9 @@
 # Farview host for macOS
 
-**This host has never been compiled or run.** It is TailRemote 2.5.0's macOS
-host, renamed, with its updater removed and Farview's safety changes carried
-over by hand on a machine without a Swift compiler. Expect build errors, and
-treat everything below as untested.
+**This host has not been used on a real Mac yet.** It is TailRemote 2.5.0's macOS
+host, renamed, with its updater removed and Farview's safety changes added. It
+builds on GitHub's Apple Silicon machines and its Swift tests pass, but screen
+capture, input, the macOS permissions, audio and unlock are untested.
 
 ## Build and install
 

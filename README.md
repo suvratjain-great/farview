@@ -17,8 +17,8 @@ own local network, with no relay server and no account beyond Tailscale's.
 | | |
 | :--- | :--- |
 | **Linux** | Builds, tests and installs from the steps below on a clean Ubuntu 24.04. In a virtual machine with a headless Sway, the viewer got video, sent mouse and keyboard input, and unlocked the screen after a reboot with boot login (greetd). **Never run on a real Linux computer**: GNOME, KDE, Hyprland, GDM, SDDM, GPU encoding and audible sound are untested. |
-| **Windows** | Cross-compiles on Linux; some tests and the silent installer have run under Wine. **Never run on real Windows.** Work through [docs/WINDOWS-CHECKLIST.md](docs/WINDOWS-CHECKLIST.md) before relying on it. |
-| **macOS** | **Never compiled or run.** Brought over from TailRemote and changed by hand without a Swift compiler, so expect build errors. |
+| **Windows** | Builds and packages on GitHub's Windows Server machines, where the unit and web-server tests pass; the silent installer has run under Wine. **Never used on a real Windows desktop**: screen capture, input, UAC, the lock screen and GPU encoding are untested. Work through [docs/WINDOWS-CHECKLIST.md](docs/WINDOWS-CHECKLIST.md) before relying on it. |
+| **macOS** | Builds on GitHub's Apple Silicon Mac, where the Swift tests pass. **Never used on a real Mac**: screen capture, input, the macOS permissions, audio and unlock are untested. |
 | **Viewer (browser)** | Automated tests, a headless Chromium smoke test, and headless Chrome against the Linux host above. Not tried against a Windows host. |
 | **Over Tailscale** | Not tried end to end; a stand-in for `tailscale serve` was used. |
 
@@ -134,7 +134,7 @@ More in [windows/README.md](windows/README.md).
 
 ## Install on macOS
 
-Not yet compiled or run. With Xcode 15.3+ (or its Command Line Tools) and CMake,
+Not yet used on a real Mac. With Xcode 15.3+ (or its Command Line Tools) and CMake,
 on the Mac you want to control:
 
 ```sh

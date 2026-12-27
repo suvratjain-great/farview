@@ -6,9 +6,10 @@ installing it.
 
 Farview is a modified version of [TailRemote](https://github.com/LewisOrton/tailremote)
 by Lewis Orton. It has not had an independent security audit, the Windows host has
-never run on real Windows, the Linux host has never run on a real Wayland
-desktop, and the macOS host has never been compiled or run. In particular, none
-of the Windows sandboxing below has been confirmed on real Windows;
+never been used on a real Windows desktop, the Linux host has never run on a real Wayland
+desktop, and the macOS host has never been used on a real Mac. In particular,
+the Windows sandboxing below has only run in automated tests, not as the installed
+service;
 [docs/WINDOWS-CHECKLIST.md](docs/WINDOWS-CHECKLIST.md) says how.
 
 ## Reporting a problem
@@ -79,7 +80,7 @@ contents, paths and session credentials.
 
 ### macOS
 
-None of this has been compiled or run.
+This compiles and its automated tests pass; it has not been tried on a real Mac.
 
 - The host runs as your user. macOS grants Screen Recording and Accessibility to
   the app, not to every program you run.
