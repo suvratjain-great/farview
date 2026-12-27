@@ -1,12 +1,49 @@
 import Foundation
 import Network
 
+final class HTTPStream: NWProtocolFramerImplementation {
+    static let label = "Farview.HTTPStream"
+    static let definition = NWProtocolFramer.Definition(implementation: HTTPStream.self)
+
+    private let message: NWProtocolFramer.Message
+
+    required init(framer: NWProtocolFramer.Instance) { message = NWProtocolFramer.Message(instance: framer) }
+    func start(framer: NWProtocolFramer.Instance) -> NWProtocolFramer.StartResult {
+        framer.passThroughOutput()
+        return .ready
+    }
+    func handleInput(framer: NWProtocolFramer.Instance) -> Int {
+        while true {
+            var count = 0
+            var complete = false
+            _ = framer.parseInput(minimumIncompleteLength: 1, maximumLength: 65536) { buffer, end in
+                count = buffer?.count ?? 0
+                complete = end
+                return 0
+            }
+            guard count > 0 else {
+                if complete { _ = framer.deliverInputNoCopy(length: 0, message: message, isComplete: true) }
+                return 1
+            }
+            guard framer.deliverInputNoCopy(length: count, message: message, isComplete: false) else { return 0 }
+        }
+    }
+    func handleOutput(framer: NWProtocolFramer.Instance, message: NWProtocolFramer.Message, messageLength: Int, isComplete: Bool) {}
+    func wakeup(framer: NWProtocolFramer.Instance) {}
+    func stop(framer: NWProtocolFramer.Instance) -> Bool { true }
+    func cleanup(framer: NWProtocolFramer.Instance) {}
+}
+
+
 // Which signal tells a server that a peer reset while a send is blocked on a full window?
 func run(_ variant: String, port: UInt16) {
     let start = Date()
     func log(_ m: String) { print("[\(variant)] \(String(format: "%.2f", Date().timeIntervalSince(start))) \(m)"); fflush(stdout) }
     let queue = DispatchQueue(label: variant)
     let parameters = NWParameters.tcp
+    if variant.hasPrefix("framer") {
+        parameters.defaultProtocolStack.applicationProtocols.insert(NWProtocolFramer.Options(definition: HTTPStream.definition), at: 0)
+    }
     parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
     let listener = try! NWListener(using: parameters)
     var server: NWConnection?
@@ -26,7 +63,7 @@ func run(_ variant: String, port: UInt16) {
         c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, complete, error in
             log("request \(data?.count ?? 0) bytes")
             pump(c)
-            if variant == "receive-while-sending" {
+            if variant.hasSuffix("receive-while-sending") {
                 c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, complete, error in
                     log("second receive: \(data?.count ?? 0) bytes, complete \(complete), error \(String(describing: error))")
                 }
@@ -57,5 +94,5 @@ func run(_ variant: String, port: UInt16) {
     listener.cancel()
     Thread.sleep(forTimeInterval: 0.5)
 }
-run("send-only", port: 47811)
-run("receive-while-sending", port: 47812)
+run("framer-send-only", port: 47813)
+run("framer-receive-while-sending", port: 47814)
