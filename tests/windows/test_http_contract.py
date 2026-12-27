@@ -77,6 +77,11 @@ class HostFixture(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='farview-http-')
         self.root = Path(self.tmp.name); self.web = self.root / 'Web'; self.web.mkdir()
+        if os.name == 'nt':
+            # Recent Python makes temporary folders readable only by their owner and administrators,
+            # which the host's unprivileged network process is not. Installed web files are
+            # readable by ordinary users, so give the fixture's the same.
+            subprocess.run(['icacls', str(self.web), '/grant', '*S-1-5-32-545:(OI)(CI)RX'], check=True, capture_output=True)
         self.files = self.root / 'files'; self.files.mkdir()
         self.index = b'<!doctype html><title>HTTP contract fixture</title>'
         (self.web / 'index.html').write_bytes(self.index)
