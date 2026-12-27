@@ -6,9 +6,10 @@ installing it.
 
 Farview is a modified version of [TailRemote](https://github.com/LewisOrton/tailremote)
 by Lewis Orton. It has not had an independent security audit, the Windows host has
-never run on real Windows, and the Linux host has never run on a real Wayland
-desktop. In particular, none of the Windows sandboxing below has been confirmed on
-real Windows; [docs/WINDOWS-CHECKLIST.md](docs/WINDOWS-CHECKLIST.md) says how.
+never run on real Windows, the Linux host has never run on a real Wayland
+desktop, and the macOS host has never been compiled or run. In particular, none
+of the Windows sandboxing below has been confirmed on real Windows;
+[docs/WINDOWS-CHECKLIST.md](docs/WINDOWS-CHECKLIST.md) says how.
 
 ## Reporting a problem
 
@@ -75,6 +76,28 @@ contents, paths and session credentials.
   under Remote unlock. This comes from reading the code; it has not been
   reproduced or closed. `tailscale serve status` should show only HTTPS 7443.
 - The installer adds firewall rules for `FarviewNet.exe`.
+
+### macOS
+
+None of this has been compiled or run.
+
+- The host runs as your user. macOS grants Screen Recording and Accessibility to
+  the app, not to every program you run.
+- The local management key, and connections from the Mac's own addresses, can
+  manage and query the host but cannot reach its screen, input, clipboard or
+  files. The key can still turn LAN mode on and read the access link, which gives
+  control from another device. No administrator approval is asked for.
+- **Ad-hoc and development builds do not use the hardened runtime**, so another
+  program running as you may be able to load code into Farview and use its
+  permissions. `build.sh` turns it on for a Developer ID certificate.
+- **Remote Unlock** (opt-in) installs a root background service that types for a
+  signed Farview process, including at the login window. It is as TailRemote
+  wrote it; turn it off if you do not need it.
+- There is no unlock form, and no separate sandboxed process for network data:
+  the program that holds the permissions also parses it.
+- The Tailscale forwarding gap described under Windows applies here too: whatever
+  can add a `tailscale serve --tcp` forward to port 17581 can pose as another of
+  your devices.
 
 ### Linux
 

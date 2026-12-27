@@ -2,7 +2,7 @@
 
 # Farview
 
-Remote desktop for your own Windows and Linux (Wayland) computers. The computer
+Remote desktop for your own Windows, Linux (Wayland) and macOS computers. The computer
 you want to control runs a small native host; the computer you sit at only needs
 a browser. The two talk directly, over [Tailscale](https://tailscale.com) or your
 own local network, with no relay server and no account beyond Tailscale's.
@@ -18,6 +18,7 @@ own local network, with no relay server and no account beyond Tailscale's.
 | :--- | :--- |
 | **Linux** | Builds, tests and installs from the steps below on a clean Ubuntu 24.04. In a virtual machine with a headless Sway, the viewer got video, sent mouse and keyboard input, and unlocked the screen after a reboot with boot login (greetd). **Never run on a real Linux computer**: GNOME, KDE, Hyprland, GDM, SDDM, GPU encoding and audible sound are untested. |
 | **Windows** | Cross-compiles on Linux; some tests and the silent installer have run under Wine. **Never run on real Windows.** Work through [docs/WINDOWS-CHECKLIST.md](docs/WINDOWS-CHECKLIST.md) before relying on it. |
+| **macOS** | **Never compiled or run.** Brought over from TailRemote and changed by hand without a Swift compiler, so expect build errors. |
 | **Viewer (browser)** | Automated tests, a headless Chromium smoke test, and headless Chrome against the Linux host above. Not tried against a Windows host. |
 | **Over Tailscale** | Not tried end to end; a stand-in for `tailscale serve` was used. |
 
@@ -37,8 +38,9 @@ Which of these a particular computer offers depends on its desktop and hardware.
 
 ## What you need
 
-- A host: Windows 10 or 11 (x64), or a Linux Wayland desktop (Ubuntu 24.04+,
-  Debian, Arch; GNOME, KDE Plasma, Sway, Hyprland). X11 is not supported.
+- A host: Windows 10 or 11 (x64); a Linux Wayland desktop (Ubuntu 24.04+,
+  Debian, Arch; GNOME, KDE Plasma, Sway, Hyprland; X11 is not supported); or
+  macOS 13 or later (untested).
 - A viewer: a current browser. Chrome, Edge or another Chromium browser gives the
   most (full keyboard capture, desktop shortcuts).
 - Tailscale on both, signed in to the same tailnet, with **MagicDNS** and
@@ -130,6 +132,19 @@ and a Windows SDK (not run for this fork):
 
 More in [windows/README.md](windows/README.md).
 
+## Install on macOS
+
+Not yet compiled or run. With Xcode 15.3+ (or its Command Line Tools) and CMake,
+on the Mac you want to control:
+
+```sh
+tailrtc/scripts/build_mbedtls_min.sh
+macos/install.sh
+```
+
+Then open Farview and grant Screen Recording and Accessibility. Details in
+[macos/README.md](macos/README.md).
+
 ## First connection over Tailscale
 
 1. On both computers, install Tailscale and sign in to the same tailnet. Turn on
@@ -143,6 +158,7 @@ More in [windows/README.md](windows/README.md).
      systemctl --user restart farview-host.service
      farview status
      ```
+   - **macOS:** open Farview. The window shows the address and a QR code.
 3. On the viewer, open `https://<host-name>.<your-tailnet>.ts.net:7443` and
    connect.
 4. On Linux, the desktop may ask on the host's own screen to approve screen
@@ -258,10 +274,10 @@ systemctl --user disable --now tailremote-host.service
 
 ## Limitations
 
-- See the testing table above: treat both hosts as new software.
+- See the testing table above: treat every host as new software.
 - Builds are not code-signed.
 - Windows is x64 only. Linux arm64 has packaging support but has not been built
-  for this fork. There is no macOS host (a Mac can still be the viewer).
+  for this fork.
 - Wayland only on Linux. What works depends on the compositor.
 - No relay: the viewer must reach the host over Tailscale, a VPN or the LAN.
 - On Linux, the viewer's one-tap unlock form is GNOME only.
@@ -278,7 +294,8 @@ python3 tests/web_smoke.py          # needs Chrome or Chromium
 ctest --test-dir linux/build --output-on-failure
 ```
 
-Windows tests: [windows/README.md](windows/README.md#tests).
+Windows tests: [windows/README.md](windows/README.md#tests). macOS tests:
+[macos/README.md](macos/README.md#tests).
 
 ## Credits and licence
 

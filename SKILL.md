@@ -5,11 +5,12 @@ description: Build, install, start, inspect and troubleshoot the Farview remote 
 
 # Farview for agents
 
-Farview is a remote desktop host for Windows (x64) and Linux (Wayland), viewed in
-a browser over Tailscale or a LAN. It is a modified version of TailRemote by Lewis
+Farview is a remote desktop host for Windows (x64), Linux (Wayland) and macOS,
+viewed in a browser over Tailscale or a LAN. It is a modified version of TailRemote by Lewis
 Orton (AGPL-3.0). Do not fetch TailRemote's releases or instructions for it: they
-are a different product. Neither host has been tested on real Windows or a real
-Linux desktop, so tell the user that before relying on it for access to a machine
+are a different product. No host has been tested on real Windows or a real
+Linux desktop, and the macOS host has never been compiled or run
+([macos/README.md](macos/README.md)), so tell the user that before relying on it for access to a machine
 they cannot reach in person.
 
 ## Rules

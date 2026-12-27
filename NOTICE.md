@@ -18,7 +18,7 @@ rules, packages, settings and environment variables are renamed to Farview, with
 a new icon, so that it does not share files or a service with an installed
 TailRemote.
 
-**Removed.** The macOS app; the Windows self-updater; every built-in request to
+**Removed.** The macOS self-updater; the Windows self-updater; every built-in request to
 TailRemote's servers (updates, language packs, driver mirror); TailRemote's
 release automation, website links, app links, benchmarks and artwork.
 
@@ -31,6 +31,10 @@ named objects against other local users. Cross-build from Linux with llvm-mingw.
 **Linux.** Stronger checks on local and LAN requests, a long random LAN access
 token in place of a short passcode, updates only from a feed you configure, and
 opt-in login after a reboot that locks the session at once.
+
+**macOS.** The same Direct Network rules as the other hosts, limits on what the
+local key and the Mac's own addresses may do, connection limits, and the files
+the current viewer needs. Not compiled or run since these changes.
 
 **Viewer.** Keyboard capture in full screen, one-click shortcuts for the viewing
 machine, a warning on unencrypted connections, language packs served by the host,
