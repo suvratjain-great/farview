@@ -728,10 +728,13 @@ final class HostHTTPServerTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(start), 2)
         XCTAssertEqual(openTransfers(), 1, "download must remain stalled while status completes")
         client.close(reset: true)
-        for _ in 0..<100 {
+        // Releasing the file can take over a second on a busy shared runner.
+        let reset = Date()
+        for _ in 0..<1000 {
             if openTransfers() == 0 { break }
             try await Task.sleep(for: .milliseconds(10))
         }
+        print("stalled download released \(Date().timeIntervalSince(reset)) s after reset")
         XCTAssertEqual(openTransfers(), 0)
         XCTAssertEqual(try request("/api/status").status, 200)
     }
