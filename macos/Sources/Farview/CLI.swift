@@ -82,7 +82,7 @@ enum FarviewCLI {
           farview wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC
           farview --help                  Show this help message
 
-        Troubleshooting & agent guide: https://tailremote.com/SKILL.md
+        Troubleshooting & agent guide: SKILL.md in the Farview source
         """)
     }
 
@@ -529,7 +529,7 @@ enum FarviewCLI {
         if !actions.isEmpty { printSectionC("\nAction required:", actions) }
         if !hints.isEmpty { printSectionC("\nHints:", hints) }
         if !actions.isEmpty || !hints.isEmpty {
-            puts("\nHelp:     https://tailremote.com/SKILL.md")
+            puts("\nHelp:     SKILL.md in the Farview source")
         }
         return 0
     }

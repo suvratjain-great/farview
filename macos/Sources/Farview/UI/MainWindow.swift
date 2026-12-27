@@ -464,9 +464,8 @@ final class HubViewController: NSViewController {
             btn.addSubview(stack)
             stack.pinEdges(to: btn, horizontal: 6, vertical: 2)
             btn.hoverLabel = versionLabel
-            btn.toolTip = lang.t("menu.checkUpdates")
-            btn.customAccessibilityLabel = "v\(state.appVersion), \(lang.t("menu.checkUpdates"))"
-            btn.onClick = { updater.checkForUpdates(manual: true) }
+            btn.toolTip = "Farview v\(state.appVersion)"
+            btn.customAccessibilityLabel = "v\(state.appVersion)"
             next = btn
         }
 
@@ -565,12 +564,7 @@ final class HubViewController: NSViewController {
     }
 
     private func troubleshootingURL() -> URL {
-        let map = [
-            "zh-Hans": "/zh", "zh-Hant": "/zh-tw", "ja": "/ja", "ko": "/ko",
-            "de": "/de", "fr": "/fr", "es": "/es", "pt": "/pt"
-        ]
-        let prefix = map[AppLanguage.shared.resolvedCode] ?? ""
-        return URL(string: "https://tailremote.com\(prefix)/docs#troubleshooting")!
+        URL(string: "https://login.tailscale.com/admin/dns")!
     }
 
     @objc private func toggleRemoteUnlock(_ sender: NSButton) {

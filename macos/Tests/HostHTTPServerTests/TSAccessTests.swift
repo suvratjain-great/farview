@@ -78,7 +78,7 @@ final class TSAccessTests: XCTestCase {
             platform: "macOS 15.4.0 (arm64)",
             version: "1.2.3"
         )
-        XCTAssertTrue(zhPrompt.hasPrefix("参考 https://tailremote.com/SKILL.md 排查以下问题："))
+        XCTAssertTrue(zhPrompt.hasPrefix("参考 the SKILL.md file in the Farview source 排查以下问题："))
         XCTAssertTrue(zhPrompt.contains("平台: macOS 15.4.0 (arm64)"))
         XCTAssertTrue(zhPrompt.contains("版本: 1.2.3"))
         XCTAssertTrue(zhPrompt.contains("token=<redacted>&foo=bar"))
@@ -94,7 +94,7 @@ final class TSAccessTests: XCTestCase {
             platform: "macOS 15.4.0 (arm64)",
             version: "1.2.3"
         )
-        XCTAssertTrue(enPrompt.hasPrefix("Troubleshoot this issue using https://tailremote.com/SKILL.md:"))
+        XCTAssertTrue(enPrompt.hasPrefix("Troubleshoot this issue using the SKILL.md file in the Farview source:"))
         XCTAssertTrue(enPrompt.contains("Platform: macOS 15.4.0 (arm64)"))
         XCTAssertTrue(enPrompt.contains("Version: 1.2.3"))
         XCTAssertTrue(enPrompt.contains("Error: exit code 127"))
