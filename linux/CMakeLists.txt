@@ -17,6 +17,17 @@ if((CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_GREA
   endif()
 endif()
 check_linker_flag(C "-Wl,-z,pack-relative-relocs" TR_HAVE_LD_PACK_REL)
+# The linker on Ubuntu 22.04 accepts that flag, but its C library (2.35) cannot
+# load the result: the program crashes before main. It needs 2.36 or newer.
+include(CheckCSourceCompiles)
+check_c_source_compiles("#include <features.h>
+#if defined(__GLIBC__) && !__GLIBC_PREREQ(2, 36)
+#error too old
+#endif
+int main(void) { return 0; }" TR_LIBC_LOADS_PACK_REL)
+if(NOT TR_LIBC_LOADS_PACK_REL)
+  set(TR_HAVE_LD_PACK_REL FALSE)
+endif()
 
 # Reuse shared pure-C11 TailRTC with system OpenSSL 3
 set(TAILRTC_BUILD_TESTS OFF CACHE BOOL "" FORCE)
