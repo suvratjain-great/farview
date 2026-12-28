@@ -40,6 +40,11 @@ try {
   const waitFor = async (expr, ms) => { const end = Date.now() + ms; while (Date.now() < end) { try { const v = await page.eval(expr); if (v) return v; } catch {} await sleep(100); } return null; };
   const size = await waitFor(`(()=>{const v=document.getElementById('screen'); return v&&v.videoWidth? v.videoWidth+'x'+v.videoHeight : null})()`, 25000);
   check('video arrives', !!size, String(size));
+  if (!size) {
+    console.log('viewer says:', await page.eval(`(document.getElementById('connection')?.innerText || '').slice(0, 600)`));
+    console.log('host says:', await page.eval(`fetch('/api/status',{headers:{'Authorization':'Bearer ${TOKEN}'}}).then(r=>r.text())`));
+    console.log(fs.readFileSync(`${T}/host.log`, 'utf8'));
+  }
   await sleep(1500);
   const geo = () => page.eval(`(()=>{const v=document.getElementById('screen');const r=v.getBoundingClientRect();const s=Math.min(r.width/1280,r.height/720);return {x:r.left+(r.width-1280*s)/2,y:r.top+(r.height-720*s)/2,s}})()`);
   const pixel = async (hx, hy) => { const g = await geo(); const shot = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: g.x + hx*g.s, y: g.y + hy*g.s, width: 1, height: 1, scale: 1 } }); const b = Buffer.from(shot.data, 'base64'); let o = 8, idat = []; while (o < b.length) { const n = b.readUInt32BE(o); if (b.toString('ascii', o+4, o+8) === 'IDAT') idat.push(b.subarray(o+8, o+8+n)); o += 12 + n; } const raw = zlib.inflateSync(Buffer.concat(idat)); return [raw[1], raw[2], raw[3]]; };
