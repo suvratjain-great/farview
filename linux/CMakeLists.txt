@@ -711,6 +711,7 @@ if(BUILD_TESTING)
     src/encoder/tr_encoder_vaapi.c src/encoder/tr_vaapi_device.c
     src/encoder/tr_vaapi_upload.c src/encoder/tr_vaapi_bitstream.c src/encoder/tr_vaapi_buffers.c)
   target_include_directories(test_encoder_color PRIVATE include src)
+  target_compile_definitions(test_encoder_color PRIVATE _GNU_SOURCE)
   target_compile_options(test_encoder_color PRIVATE -Wall -Wextra -Werror)
   target_link_libraries(test_encoder_color PRIVATE dl pthread)
   pkg_check_modules(GBM QUIET IMPORTED_TARGET gbm)
