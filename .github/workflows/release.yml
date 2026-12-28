@@ -118,5 +118,5 @@ jobs:
             gh release upload "$tag" out/* --clobber
           else
             gh release create "$tag" out/* --target "$GITHUB_SHA" --title "Farview ${tag#v}" \
-              --notes "Downloads for Windows, macOS (Apple Silicon) and Linux. Install steps are on the repository's front page. None of these builds is code-signed."
+              --notes "Downloads for Windows, macOS (Apple Silicon) and Linux. Install steps are on the repository's front page. Ubuntu 22.04 has its own .deb. None of these builds is code-signed."
           fi
