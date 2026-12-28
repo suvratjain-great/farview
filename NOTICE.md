@@ -36,7 +36,7 @@ opt-in login after a reboot that locks the session at once.
 local key and the Mac's own addresses may do, connection limits, and the files
 the current viewer needs. Built and tested automatically; not yet tried on a real Mac.
 
-**Viewer.** Keyboard capture in full screen, one-click shortcuts for the viewing
+**Viewer.** A key combination and hints for leaving full-screen keyboard capture, one-click shortcuts for the viewing
 machine, a warning on unencrypted connections, language packs served by the host,
 and an About line with this notice.
 

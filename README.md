@@ -2,11 +2,28 @@
 
 # Farview
 
-Control your own computer from another one, in a web browser. Works with Windows,
-Mac and Linux, over [Tailscale](https://tailscale.com).
+Control your computer from another one, in a web browser. For Windows, Mac and Linux.
 
-**This is new and has not been used on a real desktop yet.** Set it up while you
-can still reach the computer in person.
+**Farview is [TailRemote](https://github.com/LewisOrton/tailremote), made faster and safer.**
+Your key presses show up on screen sooner, the picture comes back almost at once
+after a restart, and your computer is better protected.
+
+## Farview vs TailRemote
+
+| | TailRemote | Farview |
+| :--- | :---: | :---: |
+| Key press to screen, same network | 53 ms | **20 ms** |
+| Key press to screen, over the internet | 115 ms | **75 ms** |
+| Picture back after the app restarts | 4.5 s | **0.3 s** |
+| Frame rate, CPU and data use | About the same | About the same |
+| Local-network passcode | 6 characters | **26 characters** |
+| Network code on Windows | Full system rights | **Locked down** |
+| Contacts the author's servers | Yes | **No** |
+| Linux: get in after a reboot | No | **Yes** |
+| Desktop icon for one computer | No | **Yes** |
+
+<sub>Speed was measured with the Linux version on a simulated network ([how](scripts/bench/README.md)).
+Windows and Mac speed have not been measured.</sub>
 
 ## Install
 
@@ -23,7 +40,7 @@ Then get your file from **[Downloads](../../releases/latest)**:
 2. Right-click the Tailscale icon by the clock: **Preferences**, **Run unattended**.
 3. Open Farview.
 
-If Defender blocks it, do not override it. Tell whoever sent you here.
+If Windows Defender flags it, don't override it. [Report it here](../../issues) instead.
 
 ### Mac (Apple Silicon, macOS 13 or later)
 
@@ -49,14 +66,13 @@ Open it in a browser on your other computer (Chrome or Edge work best).
 
 To leave full screen, hold **Esc**.
 
-**Anyone your Tailscale network lets reach that address can control the computer.**
-Farview asks for no password there.
+**Keep your Tailscale network private:** anyone on it who can open that address can
+control the computer, with no extra password.
 
 ## More
 
-[Full guide](docs/GUIDE.md) (features, after a reboot, building, what is tested) ·
+[Full guide](docs/GUIDE.md) (features, after a reboot, building, testing) ·
 [Security](SECURITY.md)
 
-Farview is a modified version of [TailRemote](https://github.com/LewisOrton/tailremote)
-by Lewis Orton ([what changed](NOTICE.md)). Not affiliated with TailRemote or
+Built on TailRemote by Lewis Orton ([what changed](NOTICE.md)). Not affiliated with TailRemote or
 Tailscale. [AGPL-3.0](LICENSE), no warranty.
