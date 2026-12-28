@@ -60,6 +60,12 @@ typedef mbedtls_aes_context srtp_aes_ctx_t;
 typedef mbedtls_md_context_t srtp_hmac_ctx_t;
 #endif
 
+#if defined(TAILRTC_CRYPTO_OPENSSL)
+#define SRTP_REKEY(key) (key)
+#else
+#define SRTP_REKEY(key) NULL
+#endif
+
 typedef struct srtp_dir_ctx_s {
     srtp_aes_ctx_t rtp_aes;
     srtp_aes_ctx_t rtcp_aes;
@@ -67,6 +73,11 @@ typedef struct srtp_dir_ctx_s {
     srtp_hmac_ctx_t rtcp_hmac;
 #if defined(TAILRTC_CRYPTO_OPENSSL)
     EVP_MAC *hmac_alg;
+    /* Kept only for OpenSSL before 3.0.3 (Ubuntu 22.04), where restarting an
+     * HMAC without its key gives a wrong tag. NULL pointers mean not needed. */
+    uint8_t auth_keys[2][20];
+    const uint8_t *rtp_rekey;
+    const uint8_t *rtcp_rekey;
 #endif
     uint8_t rtp_salt[SRTP_SALT_LEN];
     uint8_t rtcp_salt[SRTP_SALT_LEN];
@@ -209,6 +220,7 @@ static int srtp_ctr_crypt_inplace(srtp_aes_ctx_t *aes,
 }
 
 static int srtp_compute_rtp_tag(srtp_hmac_ctx_t *hmac,
+                                const uint8_t *rekey,
                                 const uint8_t *pkt,
                                 size_t auth_len,
                                 uint32_t roc,
@@ -221,7 +233,7 @@ static int srtp_compute_rtp_tag(srtp_hmac_ctx_t *hmac,
 #if defined(TAILRTC_CRYPTO_OPENSSL)
     size_t digest_len = 0u;
     int ok = (*hmac != NULL) &&
-             EVP_MAC_init(*hmac, NULL, 0u, NULL) == 1 &&
+             EVP_MAC_init(*hmac, rekey, rekey ? 20u : 0u, NULL) == 1 &&
              EVP_MAC_update(*hmac, pkt, auth_len) == 1 &&
              EVP_MAC_update(*hmac, roc_be, sizeof(roc_be)) == 1 &&
              EVP_MAC_final(*hmac, digest, &digest_len, sizeof(digest)) == 1 &&
@@ -232,6 +244,7 @@ static int srtp_compute_rtp_tag(srtp_hmac_ctx_t *hmac,
     tailrtc_zeroize(digest, sizeof(digest));
     return ok ? 0 : -1;
 #else
+    (void)rekey;
     int rc = mbedtls_md_hmac_reset(hmac);
     if (rc == 0) {
         rc = mbedtls_md_hmac_update(hmac, pkt, auth_len);
@@ -251,6 +264,7 @@ static int srtp_compute_rtp_tag(srtp_hmac_ctx_t *hmac,
 }
 
 static int srtp_compute_rtcp_tag(srtp_hmac_ctx_t *hmac,
+                                 const uint8_t *rekey,
                                  const uint8_t *pkt,
                                  size_t auth_len,
                                  uint8_t tag_out[SRTP_AUTH_TAG_LEN])
@@ -259,7 +273,7 @@ static int srtp_compute_rtcp_tag(srtp_hmac_ctx_t *hmac,
 #if defined(TAILRTC_CRYPTO_OPENSSL)
     size_t digest_len = 0u;
     int ok = (*hmac != NULL) &&
-             EVP_MAC_init(*hmac, NULL, 0u, NULL) == 1 &&
+             EVP_MAC_init(*hmac, rekey, rekey ? 20u : 0u, NULL) == 1 &&
              EVP_MAC_update(*hmac, pkt, auth_len) == 1 &&
              EVP_MAC_final(*hmac, digest, &digest_len, sizeof(digest)) == 1 &&
              digest_len == sizeof(digest);
@@ -269,6 +283,7 @@ static int srtp_compute_rtcp_tag(srtp_hmac_ctx_t *hmac,
     tailrtc_zeroize(digest, sizeof(digest));
     return ok ? 0 : -1;
 #else
+    (void)rekey;
     int rc = mbedtls_md_hmac_reset(hmac);
     if (rc == 0) {
         rc = mbedtls_md_hmac_update(hmac, pkt, auth_len);
@@ -504,6 +519,12 @@ static int srtp_dir_setup(srtp_dir_ctx_t *dir, const uint8_t master_key_salt[30]
             EVP_MAC_init(dir->rtcp_hmac, rtcp_auth_key, sizeof(rtcp_auth_key), params) != 1) {
             break;
         }
+        if (OpenSSL_version_num() < 0x30000030UL) {
+            memcpy(dir->auth_keys[0], rtp_auth_key, sizeof(dir->auth_keys[0]));
+            memcpy(dir->auth_keys[1], rtcp_auth_key, sizeof(dir->auth_keys[1]));
+            dir->rtp_rekey = dir->auth_keys[0];
+            dir->rtcp_rekey = dir->auth_keys[1];
+        }
 #else
         if (mbedtls_aes_setkey_enc(&dir->rtp_aes, rtp_enc_key, SRTP_SESSION_KEY_LEN * 8u) != 0 ||
             mbedtls_aes_setkey_enc(&dir->rtcp_aes, rtcp_enc_key, SRTP_SESSION_KEY_LEN * 8u) != 0) {
@@ -634,7 +655,7 @@ int tailrtc_srtp_protect_rtp(tailrtc_srtp_t *srtp, uint8_t *buf, int *len_io, in
                                     ssrc, pkt_idx,
                                     buf + hdr_len, pkt_len - hdr_len);
     if (rc == 0) {
-        rc = srtp_compute_rtp_tag(&srtp->tx.rtp_hmac, buf, pkt_len, v, buf + pkt_len);
+        rc = srtp_compute_rtp_tag(&srtp->tx.rtp_hmac, SRTP_REKEY(srtp->tx.rtp_rekey), buf, pkt_len, v, buf + pkt_len);
     }
 
     if (rc == 0) {
@@ -710,7 +731,7 @@ int tailrtc_srtp_unprotect_rtp(tailrtc_srtp_t *srtp, uint8_t *buf, int *len_io)
 
     /* Verify HMAC-SHA1-80 tag in constant time BEFORE decrypting or updating state */
     uint8_t expected_tag[SRTP_AUTH_TAG_LEN];
-    if (srtp_compute_rtp_tag(&srtp->rx.rtp_hmac, buf, auth_len, v, expected_tag) != 0 ||
+    if (srtp_compute_rtp_tag(&srtp->rx.rtp_hmac, SRTP_REKEY(srtp->rx.rtp_rekey), buf, auth_len, v, expected_tag) != 0 ||
         ct_memcmp(expected_tag, buf + auth_len, SRTP_AUTH_TAG_LEN) != 0) {
         tailrtc_zeroize(expected_tag, sizeof(expected_tag));
         tailrtc_mutex_unlock(&srtp->rx_lock);
@@ -782,7 +803,7 @@ int tailrtc_srtp_protect_rtcp(tailrtc_srtp_t *srtp, uint8_t *buf, int *len_io, i
                                     buf + 8u, rtcp_len - 8u);
     if (rc == 0) {
         write_be32(buf + rtcp_len, 0x80000000u | srtcp_index);
-        rc = srtp_compute_rtcp_tag(&srtp->tx.rtcp_hmac, buf, rtcp_len + SRTCP_INDEX_LEN,
+        rc = srtp_compute_rtcp_tag(&srtp->tx.rtcp_hmac, SRTP_REKEY(srtp->tx.rtcp_rekey), buf, rtcp_len + SRTCP_INDEX_LEN,
                                    buf + rtcp_len + SRTCP_INDEX_LEN);
     }
 
@@ -842,7 +863,7 @@ int tailrtc_srtp_unprotect_rtcp(tailrtc_srtp_t *srtp, uint8_t *buf, int *len_io)
 
     /* Verify HMAC-SHA1-80 tag in constant time BEFORE decrypting or updating state */
     uint8_t expected_tag[SRTP_AUTH_TAG_LEN];
-    if (srtp_compute_rtcp_tag(&srtp->rx.rtcp_hmac, buf, auth_len, expected_tag) != 0 ||
+    if (srtp_compute_rtcp_tag(&srtp->rx.rtcp_hmac, SRTP_REKEY(srtp->rx.rtcp_rekey), buf, auth_len, expected_tag) != 0 ||
         ct_memcmp(expected_tag, buf + auth_len, SRTP_AUTH_TAG_LEN) != 0) {
         tailrtc_zeroize(expected_tag, sizeof(expected_tag));
         tailrtc_mutex_unlock(&srtp->rx_lock);
