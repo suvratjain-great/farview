@@ -19,7 +19,11 @@
 #include <pipewire/pipewire.h>
 #include <spa/buffer/buffer.h>
 #include <spa/buffer/meta.h>
+#if __has_include(<spa/param/buffers.h>)
 #include <spa/param/buffers.h>
+#else /* PipeWire before 0.3.50, as on Ubuntu 22.04 */
+#include <spa/param/param.h>
+#endif
 #include <spa/param/param.h>
 #include <spa/param/video/format-utils.h>
 #include <spa/pod/builder.h>
