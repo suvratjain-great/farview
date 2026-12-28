@@ -7,7 +7,7 @@
 #include "wol/tr_wol.h"
 
 #ifndef FARVIEW_VERSION
-#define FARVIEW_VERSION "2.5.0"
+#define FARVIEW_VERSION "2.5.1"
 #endif
 
 typedef enum {

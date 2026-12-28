@@ -55,7 +55,7 @@ The driver is shared by any program that uses it.
 ### Cross-build on Linux
 
 ```sh
-LLVM_MINGW_ROOT=/path/to/llvm-mingw scripts/cross-build-windows.sh --version 2.5.0
+LLVM_MINGW_ROOT=/path/to/llvm-mingw scripts/cross-build-windows.sh --version 2.5.1
 ```
 
 This builds the programs, `farview.com`, the web files, the portable zip and
@@ -70,8 +70,8 @@ PowerShell, CMake 3.24+, Visual Studio 2022 C++ Build Tools, a Windows 10/11 SDK
 and Python 3:
 
 ```powershell
-.\windows\build.ps1 -Architecture x64 -Version 2.5.0    # programs only
-.\windows\release.ps1 -Version 2.5.0                    # also setup.exe and .zip in dist\
+.\windows\build.ps1 -Architecture x64 -Version 2.5.1    # programs only
+.\windows\release.ps1 -Version 2.5.1                    # also setup.exe and .zip in dist\
 ```
 
 ## Tests

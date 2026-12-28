@@ -26,7 +26,7 @@
 #include <unistd.h>
 
 #ifndef FARVIEW_VERSION
-#define FARVIEW_VERSION "2.5.0"
+#define FARVIEW_VERSION "2.5.1"
 #endif
 
 static volatile sig_atomic_t g_stop = 0;

@@ -1,6 +1,6 @@
 # Farview: a modified version of TailRemote by Lewis Orton (AGPL-3.0). See NOTICE.md.
 pkgname=farview
-pkgver=2.5.0
+pkgver=2.5.1
 pkgrel=1
 pkgdesc="Pure-C11 remote desktop host for Hyprland, Omarchy & Wayland over Tailscale"
 arch=('x86_64' 'aarch64')

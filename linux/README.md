@@ -19,8 +19,8 @@ See [the main README](../README.md#install-on-linux) for the package list.
 cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build linux/build
 ctest --test-dir linux/build --output-on-failure
-./linux/packaging/deb/build-deb.sh --binary linux/build/farview --version 2.5.0 --out-dir dist
-sudo apt install ./dist/farview_2.5.0_amd64.deb
+./linux/packaging/deb/build-deb.sh --binary linux/build/farview --version 2.5.1 --out-dir dist
+sudo apt install ./dist/farview_2.5.1_amd64.deb
 systemctl --user enable --now farview-host.service
 ```
 
@@ -122,7 +122,7 @@ run yourself, set `FARVIEW_UPDATE_URL` to the HTTPS address of its
 `scripts/generate-latest-json.mjs` writes that file from a folder of packages:
 
 ```sh
-node scripts/generate-latest-json.mjs --version 2.5.0 --dir dist \
+node scripts/generate-latest-json.mjs --version 2.5.1 --dir dist \
   --base-url https://updates.example.com/farview
 FARVIEW_UPDATE_URL=https://updates.example.com/farview/latest.json farview update --check
 ```

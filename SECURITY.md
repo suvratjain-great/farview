@@ -15,8 +15,10 @@ service;
 ## Reporting a problem
 
 This is a personal fork with no support team and no security address of its own.
-Tell whoever gave you your copy, privately. (If you publish Farview, put your own
-contact here.) Please do not send Farview problems to the TailRemote project
+Report problems on the
+[Issues page](https://github.com/suvratjain-great/farview/issues). Issues are
+public, so for a security hole, open one that only asks for a private way to send
+the details. Please do not send Farview problems to the TailRemote project
 unless you have reproduced them in unmodified TailRemote.
 
 Do not post crash dumps or memory dumps publicly: they can hold clipboard
