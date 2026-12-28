@@ -27,6 +27,7 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../tailrtc" "${CMAKE_CURRENT_BINAR
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
 pkg_check_modules(DRM REQUIRED libdrm)
+pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11 xext xtst xfixes xrandr xdamage)
 pkg_check_modules(WAYLAND_SERVER QUIET IMPORTED_TARGET wayland-server)
 pkg_check_modules(WAYLAND_PROTOCOLS REQUIRED wayland-protocols)
 pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
@@ -194,6 +195,10 @@ set(TR_LINUX_SOURCES
   src/tr_drop_target_hypr.c
   src/tr_drop_target_geometry.c
   src/tr_audio_pipewire.c
+  src/x11/tr_x11.c
+  src/x11/tr_x11_capture.c
+  src/x11/tr_x11_input.c
+  src/x11/tr_audio_pulse.c
   src/tr_omarchy.c
   src/host/tr_direct_auth.c
   src/host/tr_boot_lock.c
@@ -257,6 +262,7 @@ target_link_libraries(farview PRIVATE
   tailhttp
   OpenSSL::Crypto
   PkgConfig::WAYLAND_CLIENT
+  PkgConfig::X11
   dl
   pthread
   m
@@ -749,11 +755,11 @@ if(BUILD_TESTING)
   add_executable(test_transfer_export tests/test_transfer_export.c src/tr_json.c
     src/tr_proc.c src/util/tr_proc_spawn.c
     src/transfer/tr_transfer.c src/transfer/tr_transfer_clipboard.c
-    src/transfer/tr_transfer_export.c src/tr_clipboard_wayland.c)
+    src/transfer/tr_transfer_export.c src/tr_clipboard_wayland.c src/x11/tr_x11.c)
   target_include_directories(test_transfer_export PRIVATE include src)
   target_compile_definitions(test_transfer_export PRIVATE _GNU_SOURCE)
   target_compile_options(test_transfer_export PRIVATE -Wall -Wextra -Werror
     $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>)
-  target_link_libraries(test_transfer_export PRIVATE tailhttp pthread)
+  target_link_libraries(test_transfer_export PRIVATE tailhttp PkgConfig::X11 pthread)
   add_test(NAME test_transfer_export COMMAND test_transfer_export)
 endif()

@@ -9,6 +9,8 @@
 #include "tr_tailscale.h"
 #include "util/tr_diag.h"
 #include "util/tr_hypr.h"
+#include "tr_proc.h"
+#include "x11/tr_x11.h"
 
 #include <arpa/inet.h>
 #include <dlfcn.h>
@@ -305,10 +307,12 @@ static void print_local_diagnostics(void) {
     }
 
     const char *pw_state = probe_pipewire_state();
-    bool has_wl_clip = has_executable_in_path("wl-copy") && has_executable_in_path("wl-paste");
+    bool x11 = tr_x11_session();
+    bool has_clip = x11 ? has_executable_in_path("xclip")
+                        : has_executable_in_path("wl-copy") && has_executable_in_path("wl-paste");
     const char *portal_state = tr_diag_probe_portal();
-    printf("Subsystems: pipewire=%s, portal=%s, wl-clipboard=%s\n",
-           pw_state, portal_state, has_wl_clip ? "ok" : "missing");
+    printf("Subsystems: pipewire=%s, portal=%s, %s=%s\n",
+           pw_state, portal_state, x11 ? "xclip" : "wl-clipboard", has_clip ? "ok" : "missing");
     printf("Logs:       journalctl --user -u farview-host.service -n 50 --no-pager\n");
 }
 
@@ -331,6 +335,9 @@ static const char *detect_platform_tag(const tr_jv_t *status_root) {
         if (tr_omarchy_read_theme(&omarchy) && omarchy.detected) {
             return "linux/omarchy";
         }
+    }
+    if (tr_x11_session()) {
+        return "linux/x11";
     }
     if (tr_hypr_detect()) {
         return "linux/hyprland";
@@ -612,6 +619,40 @@ static int cmd_up(int argc, char **argv) {
     return 0;
 }
 
+/* Farview's settings window is Wayland only. On Xorg the desktop icon turns the
+ * host on and shows the address to open. */
+static int cmd_panel_x11(uint16_t port) {
+    int rc = tr_cli_cmd_start(0, NULL);
+
+    status_query_err_t qerr = STATUS_Q_OK;
+    tr_jv_t *root = query_local_status(port, &qerr);
+    const char *url = root ? tr_jv_str(tr_jv_get(root, "url"), "") : "";
+    char text[640];
+    if (!root) {
+        snprintf(text, sizeof(text), "Farview could not start.\n\nRun \"farview status\" in a terminal to see why.");
+        rc = 1;
+    } else if (strncmp(url, "https://", 8) == 0) {
+        snprintf(text, sizeof(text), "Farview is on.\n\nOpen this address on your other computer:\n%s", url);
+    } else {
+        snprintf(text, sizeof(text), "Farview is on, but Tailscale is not ready yet.\n\nCheck that Tailscale is connected, with MagicDNS and HTTPS turned on, then turn Farview off and open it again.");
+    }
+    tr_json_free(root);
+    printf("%s\n", text);
+    fflush(stdout);
+
+    if (!tr_proc_find_in_path("zenity")) return rc;
+    const char *argv[] = { "zenity", "--info", "--title=Farview", "--no-markup", "--width=420",
+                           "--ok-label=Close", "--extra-button=Turn off", "--text", text, NULL };
+    char *pressed = NULL;
+    int exit_code = -1;
+    if (tr_proc_capture(argv, 3600 * 1000, 256, false, &pressed, NULL, &exit_code) == 0 &&
+        pressed && strncmp(pressed, "Turn off", 8) == 0) {
+        rc = tr_cli_cmd_stop(0, NULL);
+    }
+    free(pressed);
+    return rc;
+}
+
 static int cmd_panel(int argc, char **argv) {
     tr_panel_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
@@ -678,6 +719,9 @@ static int cmd_panel(int argc, char **argv) {
 
     if (cfg.render_preview_path && cfg.render_preview_path[0]) {
         return tr_panel_render_preview(&cfg);
+    }
+    if (tr_x11_session()) {
+        return cmd_panel_x11(cfg.host_port);
     }
     return tr_panel_run(&cfg);
 }

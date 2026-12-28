@@ -35,7 +35,8 @@ jobs:
             cmake ninja-build pkg-config \
             libwayland-dev libdrm-dev wayland-protocols libpipewire-0.3-dev \
             libssl-dev libpam0g-dev libsystemd-dev libei-dev libx264-dev libopenh264-7 \
-            libxkbcommon0 python3 dpkg-dev binutils
+            libxkbcommon0 python3 dpkg-dev binutils \
+            libx11-dev libxext-dev libxtst-dev libxfixes-dev libxrandr-dev libxdamage-dev
       - name: Build, test and package
         run: |
           cmake -S linux -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -49,9 +50,47 @@ jobs:
           path: dist/*.deb
           if-no-files-found: error
 
+  # Ubuntu 22.04 has older libraries than 24.04, so it gets its own package.
+  linux-jammy:
+    name: Linux .deb for Ubuntu 22.04 (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config \
+            libwayland-dev libdrm-dev wayland-protocols libpipewire-0.3-dev \
+            libssl-dev libpam0g-dev libsystemd-dev libx264-dev \
+            libxkbcommon0 python3 dpkg-dev binutils \
+            libx11-dev libxext-dev libxtst-dev libxfixes-dev libxrandr-dev libxdamage-dev
+      - name: Build, test and package
+        run: |
+          cmake -S linux -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-linux --parallel
+          ctest --test-dir build-linux --output-on-failure
+          version="$(cat .github/release-version)"
+          ./linux/packaging/deb/build-deb.sh --binary build-linux/farview \
+            --version "$version" --arch "${{ matrix.arch }}" --out-dir dist
+          mv "dist/farview_${version}_${{ matrix.arch }}.deb" \
+            "dist/farview_${version}_ubuntu22.04_${{ matrix.arch }}.deb"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-jammy-${{ matrix.arch }}
+          path: dist/*.deb
+          if-no-files-found: error
+
   publish:
     name: Publish the release
-    needs: [windows, macos, linux]
+    needs: [windows, macos, linux, linux-jammy]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -64,7 +103,7 @@ jobs:
       - name: Collect the downloads
         run: |
           set -euo pipefail
-          for name in windows-x64-unsigned-packages Farview-macos-arm64 linux-amd64 linux-arm64; do
+          for name in windows-x64-unsigned-packages Farview-macos-arm64 linux-amd64 linux-arm64 linux-jammy-amd64 linux-jammy-arm64; do
             gh run download "$GITHUB_RUN_ID" -n "$name" -D "assets/$name"
           done
           mkdir out

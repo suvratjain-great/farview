@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - x11
     paths:
       - 'web/**'
       - 'scripts/minify-web.py'
@@ -13,6 +14,7 @@ on:
       - 'tests/e2e/smoke/*'
       - 'tests/e2e/datachannel-recovery.test.mjs'
       - 'tests/linux/**'
+      - 'tests/e2e/x11_session.mjs'
       - 'tests/media/**'
       - 'tailrtc/**'
       - 'linux/**'
@@ -101,7 +103,7 @@ jobs:
               shared/*)
                 linux=true
                 ;;
-              linux/*|tests/linux/*|tests/media/*)
+              linux/*|tests/linux/*|tests/media/*|tests/e2e/x11_session.mjs)
                 linux=true
                 ;;
             esac
@@ -183,7 +185,8 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed \
             cmake ninja pkgconf libdrm wayland wayland-protocols libpipewire libei \
-            curl openssl bzip2 tar python x264 openh264
+            curl openssl bzip2 tar python x264 openh264 \
+            libx11 libxext libxtst libxfixes libxrandr libxdamage
 
       - name: Build and test Linux host
         run: |
@@ -229,7 +232,8 @@ jobs:
             cmake ninja-build pkg-config \
             libwayland-dev libdrm-dev wayland-protocols libpipewire-0.3-dev \
             libssl-dev libpam0g-dev libsystemd-dev libei-dev libx264-dev libopenh264-7 \
-            libxkbcommon0 python3 dpkg-dev binutils
+            libxkbcommon0 python3 dpkg-dev binutils \
+            libx11-dev libxext-dev libxtst-dev libxfixes-dev libxrandr-dev libxdamage-dev
 
       - name: Build and test Linux host
         run: |
@@ -248,3 +252,44 @@ jobs:
           DEB="dist/farview_0.0.0-ci_${{ matrix.arch }}.deb"
           dpkg-deb --info "$DEB"
           dpkg-deb --contents "$DEB"
+
+  xorg-session:
+    name: Xorg session on Ubuntu ${{ matrix.ubuntu }}
+    needs: changes
+    if: needs.changes.outputs.linux == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['22.04', '24.04']
+    runs-on: ubuntu-${{ matrix.ubuntu }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config \
+            libwayland-dev libdrm-dev wayland-protocols libpipewire-0.3-dev \
+            libssl-dev libpam0g-dev libsystemd-dev libx264-dev libxkbcommon0 \
+            libx11-dev libxext-dev libxtst-dev libxfixes-dev libxrandr-dev libxdamage-dev \
+            xvfb xterm xdotool x11-utils x11-xserver-utils xclip \
+            pulseaudio pulseaudio-utils dmz-cursor-theme libxcursor1 \
+            python3 dpkg-dev binutils
+
+      - name: Build and test
+        run: |
+          cmake -S linux -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-linux --parallel
+          ctest --test-dir build-linux --output-on-failure
+
+      - name: Run a real session on an X server
+        run: node tests/e2e/x11_session.mjs
+
+      - name: Build the package, install it and start it
+        run: |
+          ./linux/packaging/deb/build-deb.sh --binary build-linux/farview \
+            --version 0.0.0-ci --out-dir dist
+          sudo apt-get install -y ./dist/*.deb
+          /usr/bin/farview --version

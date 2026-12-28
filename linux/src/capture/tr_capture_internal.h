@@ -98,6 +98,8 @@ struct tr_capture {
     atomic_bool  settle_req;
     atomic_bool  show_cursor;
     atomic_bool  cursor_dirty;
+    /* Xorg only: the pointer shape to tell the viewer, or -1 when unknown. */
+    atomic_int   x11_cursor_shape;
     atomic_bool  dmabuf_disabled;
     bool hdr;
     int          wake_fd;
@@ -178,6 +180,10 @@ struct tr_capture {
     tr_portal_session_t *portal_session;
     tr_capture_pw_t     *pw_cap;
 };
+
+/* The thread that hands captured slots to the encoder, shared with X11 capture. */
+void *tr_capture_encode_worker(void *arg);
+void tr_capture_stop_encode_worker(tr_capture_t *cap);
 
 bool tr_capture_has_sway_sock(void);
 bool tr_capture_sway_is_owned_headless(const char *display_id);

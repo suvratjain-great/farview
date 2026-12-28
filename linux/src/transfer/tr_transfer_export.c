@@ -99,14 +99,7 @@ static size_t files_frame(tr_transfer_t *t, const uint8_t *data, size_t len, uin
 static bool snapshot(tr_transfer_t *t, uint8_t **data, size_t *len, char mime[128]) {
     strcpy(mime, "text/uri-list");
     if (tr_clipboard_read(mime, 128, data, len) != 0) {
-        const char *args[] = {"wl-paste", "--list-types", NULL};
-        char *message = NULL;
-        size_t bytes = 0;
-        int status = -1;
-        int rc = tr_proc_capture(args, 1000, 8192, true, &message, &bytes, &status);
-        bool empty = rc == 0 && status == 1 && message &&
-                     strcmp(message, "Nothing is copied\n") == 0;
-        free(message);
+        bool empty = tr_clipboard_is_empty();
         if (!empty) return false;
         free(*data);
         *data = (uint8_t *)strdup("");

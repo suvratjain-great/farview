@@ -300,6 +300,16 @@ tr_input_t *tr_input_create_for_display(const char *display_id) {
         return NULL;
     }
 
+    if (tr_x11_session()) {
+        in->x11 = tr_x11_input_create(display_id);
+        if (!in->x11) {
+            pthread_mutex_destroy(&in->lock);
+            free(in);
+            return NULL;
+        }
+        return in;
+    }
+
     in->display = wl_display_connect(NULL);
     if (!in->display) {
         pthread_mutex_destroy(&in->lock);
@@ -354,6 +364,10 @@ tr_input_t *tr_input_create(void) {
 }
 
 void tr_input_set_output(tr_input_t *in, const char *display_id) {
+    if (in && in->x11) {
+        tr_x11_input_set_output(in->x11, display_id);
+        return;
+    }
     if (!in) {
         return;
     }
@@ -377,6 +391,7 @@ void tr_input_set_portal_session(tr_input_t *in, struct tr_portal_session *porta
 }
 
 void tr_input_set_portal_stream(tr_input_t *in, struct tr_portal_session *portal, uint32_t node) {
+    if (in && in->x11) return;
     if (!in) {
         return;
     }
@@ -393,6 +408,12 @@ void tr_input_set_portal_stream(tr_input_t *in, struct tr_portal_session *portal
 }
 
 void tr_input_destroy(tr_input_t *in) {
+    if (in && in->x11) {
+        tr_x11_input_destroy(in->x11);
+        pthread_mutex_destroy(&in->lock);
+        free(in);
+        return;
+    }
     if (!in) {
         return;
     }
@@ -463,6 +484,10 @@ void tr_input_destroy(tr_input_t *in) {
 }
 
 void tr_input_mouse_move(tr_input_t *in, double norm_x, double norm_y) {
+    if (in && in->x11) {
+        tr_x11_input_mouse_move(in->x11, norm_x, norm_y);
+        return;
+    }
     if (!in) {
         return;
     }
@@ -490,6 +515,10 @@ void tr_input_mouse_move(tr_input_t *in, double norm_x, double norm_y) {
 }
 
 void tr_input_mouse_button(tr_input_t *in, uint32_t button_index, bool down) {
+    if (in && in->x11) {
+        tr_x11_input_mouse_button(in->x11, button_index, down);
+        return;
+    }
     if (!in || button_index > 4u) {
         return;
     }
@@ -522,6 +551,10 @@ void tr_input_mouse_button(tr_input_t *in, uint32_t button_index, bool down) {
 }
 
 void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy) {
+    if (in && in->x11) {
+        tr_x11_input_mouse_wheel(in->x11, dx, dy);
+        return;
+    }
     if (!in) {
         return;
     }
@@ -567,6 +600,10 @@ void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy) {
 
 void tr_input_magnify(tr_input_t *in, tr_magnify_phase_t phase,
                       bool has_pos, double norm_x, double norm_y, double amount) {
+    if (in && in->x11) {
+        tr_x11_input_magnify(in->x11, phase, has_pos, norm_x, norm_y, amount);
+        return;
+    }
     if (!in) {
         return;
     }
@@ -623,6 +660,10 @@ void tr_input_magnify(tr_input_t *in, tr_magnify_phase_t phase,
 }
 
 void tr_input_release_all(tr_input_t *in) {
+    if (in && in->x11) {
+        tr_x11_input_release_all(in->x11);
+        return;
+    }
     if (!in) {
         return;
     }
@@ -675,6 +716,7 @@ void tr_input_release_all(tr_input_t *in) {
 }
 
 void tr_input_set_idle_inhibit(tr_input_t *in, bool active) {
+    if (in && in->x11) return; /* capture keeps the screen awake */
     if (!in) {
         return;
     }

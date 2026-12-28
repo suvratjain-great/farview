@@ -3,6 +3,7 @@
 #endif
 
 #include "tr_capture_internal.h"
+#include "x11/tr_x11.h"
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
 
 #include <errno.h>
@@ -78,10 +79,16 @@ static void emit_slot(tr_capture_t *cap, int slot_idx, bool is_dmabuf,
         f.y_invert     = false;
     }
 
+    int shape = atomic_load(&cap->x11_cursor_shape);
+    if (shape >= 0) {
+        f.has_cursor_shape = true;
+        f.cursor_shape = (uint8_t)shape;
+    }
+
     cap->on_frame(&f, cap->userdata);
 }
 
-static void *encode_worker_main(void *arg) {
+void *tr_capture_encode_worker(void *arg) {
     tr_capture_t *cap = (tr_capture_t *)arg;
     pthread_mutex_lock(&cap->mb_mu);
     for (;;) {
@@ -111,7 +118,7 @@ static void *encode_worker_main(void *arg) {
     return NULL;
 }
 
-static void stop_encode_worker(tr_capture_t *cap) {
+void tr_capture_stop_encode_worker(tr_capture_t *cap) {
     if (!cap->worker_started) {
         return;
     }
@@ -144,7 +151,7 @@ static void *capture_thread_main(void *arg) {
     cap->mb_pts_us      = 0;
     pthread_mutex_unlock(&cap->mb_mu);
 
-    if (pthread_create(&cap->worker_thread, NULL, encode_worker_main, cap) != 0) {
+    if (pthread_create(&cap->worker_thread, NULL, tr_capture_encode_worker, cap) != 0) {
         tr_capture_close_wayland(cap);
         atomic_store(&cap->active, false);
         tr_capture_release_cursor_hide(cap);
@@ -378,7 +385,7 @@ static void *capture_thread_main(void *arg) {
     }
 
 exit_loop:
-    stop_encode_worker(cap);
+    tr_capture_stop_encode_worker(cap);
     tr_capture_close_wayland(cap);
     atomic_store(&cap->active, false);
     tr_capture_release_cursor_hide(cap);
@@ -431,6 +438,7 @@ tr_capture_t *tr_capture_create(const char *display_id, int target_fps,
     cap->cursor_hidden_acquired = false;
     atomic_init(&cap->stop_req, false);
     atomic_init(&cap->settle_req, false);
+    atomic_init(&cap->x11_cursor_shape, -1);
     atomic_init(&cap->show_cursor, false);
     atomic_init(&cap->cursor_dirty, false);
     atomic_init(&cap->dmabuf_disabled, false);
@@ -452,7 +460,7 @@ static void on_portal_frame(const tr_frame_t *frame, void *userdata) {
 }
 
 const char *tr_capture_startup_error(const tr_capture_t *cap) {
-    return cap && cap->startup_error[0] ? cap->startup_error : "Wayland capture failed to start";
+    return cap && cap->startup_error[0] ? cap->startup_error : "Screen capture failed to start";
 }
 
 bool tr_capture_is_active(const tr_capture_t *cap) {
@@ -467,9 +475,17 @@ int tr_capture_start_cancellable(tr_capture_t *cap, const atomic_bool *cancel) {
     if (!cap || cap->started) {
         return -1;
     }
-    tr_capture_wake_dpms();
     atomic_store(&cap->stop_req, false);
     atomic_store(&cap->active, true);
+    if (tr_x11_session()) {
+        if (pthread_create(&cap->thread, NULL, tr_x11_capture_thread, cap) != 0) {
+            atomic_store(&cap->active, false);
+            return -1;
+        }
+        cap->started = true;
+        return 0;
+    }
+    tr_capture_wake_dpms();
 
     if (tr_capture_detect_backend() == TR_CAPTURE_BACKEND_PORTAL) {
         bool want_virtual = tr_portal_virtual_is_id(cap->display_id);

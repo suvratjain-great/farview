@@ -2,6 +2,7 @@
 
 #include "tr_input.h"
 #include "input/tr_input_hypr.h"
+#include "x11/tr_x11.h"
 #include "input/tr_input_portal.h"
 #include "input/tr_input_xkb.h"
 
@@ -62,6 +63,7 @@ typedef struct tr_input_output {
 
 struct tr_input {
     pthread_mutex_t lock;
+    struct tr_x11_input *x11; /* set on Xorg; nothing Wayland below is used then */
 
     struct wl_display *display;
     struct wl_registry *registry;

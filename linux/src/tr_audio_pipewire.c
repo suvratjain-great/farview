@@ -2,6 +2,8 @@
 #include "TailOpus.h"
 #include "tailrtc.h"
 #include "media_clock.h"
+#include "x11/tr_audio_pulse.h"
+#include "x11/tr_x11.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -38,6 +40,7 @@ struct tr_audio {
     int clock_anchored;
     int has_sent;
     bool running;
+    tr_audio_pulse_t *pulse; /* used on Xorg in place of PipeWire */
 
 #ifdef FARVIEW_HAS_PIPEWIRE
     struct pw_thread_loop *loop;
@@ -45,20 +48,66 @@ struct tr_audio {
 #endif
 };
 
-#ifdef FARVIEW_HAS_PIPEWIRE
-
-static pthread_once_t g_pw_init_once = PTHREAD_ONCE_INIT;
-
-static void init_pipewire_once(void) {
-    pw_init(NULL, NULL);
-}
-
 static int64_t monotonic_us(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
         return 0;
     }
     return (int64_t)ts.tv_sec * 1000000LL + (int64_t)(ts.tv_nsec / 1000LL);
+}
+
+/* Cut captured samples into 20 ms Opus packets with their timestamps. */
+static void push_pcm(struct tr_audio *audio, const float *src, size_t frames_left,
+                     int64_t buf_pts_us, bool has_pts, bool discontinuity) {
+    if (tr_media_audio_clock_sync(&audio->clock, buf_pts_us, has_pts ? 1 : 0,
+                                  audio->last_sent_pts_us, audio->has_sent,
+                                  TR_AUDIO_SAMPLE_RATE, TR_AUDIO_FRAME_SIZE,
+                                  &audio->clock_anchored, discontinuity ? 1 : 0)) {
+        audio->accum_frames = 0;
+    }
+
+    while (frames_left > 0) {
+        const size_t need = (size_t)TR_AUDIO_FRAME_SIZE - audio->accum_frames;
+        const size_t take = (frames_left < need) ? frames_left : need;
+        const int64_t pts_us = tr_media_audio_take(&audio->clock, take, TR_AUDIO_SAMPLE_RATE);
+        if (audio->accum_frames == 0) audio->frame_pts_us = pts_us;
+
+        memcpy(audio->pcm_accum + audio->accum_frames * TR_AUDIO_CHANNELS,
+               src,
+               take * sizeof(float) * TR_AUDIO_CHANNELS);
+        audio->accum_frames += take;
+        src += take * TR_AUDIO_CHANNELS;
+        frames_left -= take;
+
+        if (audio->accum_frames == TR_AUDIO_FRAME_SIZE) {
+            if (audio->opus && audio->on_opus_pkt) {
+                uint8_t pkt[TR_AUDIO_MAX_PACKET];
+                int pkt_len = tailopus_encode_float(audio->opus,
+                                                    audio->pcm_accum,
+                                                    TR_AUDIO_FRAME_SIZE,
+                                                    pkt,
+                                                    (int)sizeof(pkt));
+                if (pkt_len > 0) {
+                    audio->last_sent_pts_us = audio->frame_pts_us;
+                    audio->has_sent = 1;
+                    audio->on_opus_pkt(pkt, (size_t)pkt_len, audio->frame_pts_us, audio->userdata);
+                }
+            }
+            audio->accum_frames = 0;
+        }
+    }
+}
+
+static void on_pulse_pcm(const float *pcm, size_t frames, void *userdata) {
+    push_pcm(userdata, pcm, frames, monotonic_us(), false, false);
+}
+
+#ifdef FARVIEW_HAS_PIPEWIRE
+
+static pthread_once_t g_pw_init_once = PTHREAD_ONCE_INIT;
+
+static void init_pipewire_once(void) {
+    pw_init(NULL, NULL);
 }
 
 static void on_stream_state_changed(void *userdata,
@@ -103,43 +152,7 @@ static void on_stream_process(void *userdata) {
     const bool discontinuity = header && (header->flags & SPA_META_HEADER_FLAG_DISCONT);
     const bool has_pts = header && header->pts >= 0;
     const int64_t buf_pts_us = has_pts ? header->pts / 1000LL : monotonic_us();
-    if (tr_media_audio_clock_sync(&audio->clock, buf_pts_us, has_pts ? 1 : 0,
-                                  audio->last_sent_pts_us, audio->has_sent,
-                                  TR_AUDIO_SAMPLE_RATE, TR_AUDIO_FRAME_SIZE,
-                                  &audio->clock_anchored, discontinuity ? 1 : 0)) {
-        audio->accum_frames = 0;
-    }
-
-    while (frames_left > 0) {
-        const size_t need = (size_t)TR_AUDIO_FRAME_SIZE - audio->accum_frames;
-        const size_t take = (frames_left < need) ? frames_left : need;
-        const int64_t pts_us = tr_media_audio_take(&audio->clock, take, TR_AUDIO_SAMPLE_RATE);
-        if (audio->accum_frames == 0) audio->frame_pts_us = pts_us;
-
-        memcpy(audio->pcm_accum + audio->accum_frames * TR_AUDIO_CHANNELS,
-               src,
-               take * stride);
-        audio->accum_frames += take;
-        src += take * TR_AUDIO_CHANNELS;
-        frames_left -= take;
-
-        if (audio->accum_frames == TR_AUDIO_FRAME_SIZE) {
-            if (audio->opus && audio->on_opus_pkt) {
-                uint8_t pkt[TR_AUDIO_MAX_PACKET];
-                int pkt_len = tailopus_encode_float(audio->opus,
-                                                    audio->pcm_accum,
-                                                    TR_AUDIO_FRAME_SIZE,
-                                                    pkt,
-                                                    (int)sizeof(pkt));
-                if (pkt_len > 0) {
-                    audio->last_sent_pts_us = audio->frame_pts_us;
-                    audio->has_sent = 1;
-                    audio->on_opus_pkt(pkt, (size_t)pkt_len, audio->frame_pts_us, audio->userdata);
-                }
-            }
-            audio->accum_frames = 0;
-        }
-    }
+    push_pcm(audio, src, frames_left, buf_pts_us, has_pts, discontinuity);
 
     pw_stream_queue_buffer(audio->stream, b);
 }
@@ -188,6 +201,19 @@ int tr_audio_start(tr_audio_t *audio) {
     }
     if (audio->running) {
         return 0;
+    }
+
+    if (tr_x11_session()) {
+        audio->accum_frames = 0;
+        memset(&audio->clock, 0, sizeof(audio->clock));
+        audio->last_sent_pts_us = 0;
+        audio->clock_anchored = 0;
+        audio->has_sent = 0;
+        audio->pulse = tr_audio_pulse_start(on_pulse_pcm, audio);
+        if (audio->pulse) {
+            audio->running = true;
+            return 0;
+        }
     }
 
 #ifdef FARVIEW_HAS_PIPEWIRE
@@ -286,6 +312,8 @@ void tr_audio_stop(tr_audio_t *audio) {
     if (!audio || !audio->running) {
         return;
     }
+    tr_audio_pulse_stop(audio->pulse);
+    audio->pulse = NULL;
 
 #ifdef FARVIEW_HAS_PIPEWIRE
     if (audio->loop) {

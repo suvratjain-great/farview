@@ -3,6 +3,7 @@
 #endif
 
 #include "tr_capture_internal.h"
+#include "x11/tr_x11.h"
 #include "tr_json.h"
 #include "util/tr_hypr.h"
 #include "xdg-output-unstable-v1-client-protocol.h"
@@ -25,6 +26,7 @@ static bool has_hyprland_sig(void) {
 }
 
 bool tr_capture_supports_virtual_display(void) {
+    if (tr_x11_session()) return false;
     return has_hyprland_sig() || tr_capture_has_sway_sock();
 }
 
@@ -414,6 +416,9 @@ int tr_capture_list_displays(tr_display_t *out, int max_out) {
     if (!out || max_out <= 0) {
         return -1;
     }
+    if (tr_x11_session()) {
+        return tr_x11_list_displays(out, max_out);
+    }
     if (has_hyprland_sig()) {
         int n = list_displays_hypr(out, max_out);
         if (n >= 0) {
@@ -559,6 +564,7 @@ static int remove_headless(const char *name) {
 
 int tr_capture_ensure_headless(int width, int height, int fps, float scale,
                                char *out_name, size_t out_cap, bool *out_created) {
+    if (tr_x11_session()) return -1; /* Xorg has no on-demand virtual monitor */
     tr_capture_invalidate_displays();
     int rc = ensure_headless(width, height, fps, scale, out_name, out_cap, out_created);
     tr_capture_invalidate_displays();

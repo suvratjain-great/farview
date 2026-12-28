@@ -68,6 +68,7 @@ void tr_input_set_idle_inhibit(tr_input_t *in, bool active);
  * On success, *data_out is heap-allocated and NUL-terminated at (*data_out)[*len_out]; caller frees *data_out. */
 int tr_clipboard_read(char *mime_out, size_t mime_cap, uint8_t **data_out, size_t *len_out);
 int tr_clipboard_write(const char *mime, const uint8_t *data, size_t len);
+bool tr_clipboard_is_empty(void);
 
 /* Dynamic drag-drop target probe (Phase 2) via hyprctl clients + /proc/<pid>/cwd. */
 int tr_drop_target_probe(double norm_x, double norm_y, const char *display_id,

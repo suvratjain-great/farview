@@ -386,6 +386,11 @@ void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods)
         return;
     }
 
+    if (in->x11) {
+        tr_x11_input_key(in->x11, keycode, down, mods);
+        return;
+    }
+
     pthread_mutex_lock(&in->lock);
     tr_input_sync_events_locked(in, false, true);
     if (in->vkbd && in->display && !in->main_keymap_restore_pending) {
@@ -452,6 +457,10 @@ void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods)
 }
 
 void tr_input_text(tr_input_t *in, const char *utf8_text) {
+    if (in && in->x11 && utf8_text) {
+        tr_x11_input_text(in->x11, utf8_text);
+        return;
+    }
     if (!in || !utf8_text || !utf8_text[0]) {
         return;
     }

@@ -1,4 +1,5 @@
 #include "cli/tr_cli.h"
+#include "x11/tr_x11.h"
 #include "host/tr_update.h"
 #include "tr_proc.h"
 
@@ -65,6 +66,16 @@ int tr_cli_cmd_start(int argc, char **argv) {
 
     if (!tr_proc_find_in_path("systemctl")) {
         return tr_cli_fail("systemctl is not available. Start the host directly with `farview up`.");
+    }
+
+    /* The service needs to be told which X display to show. */
+    if (tr_x11_session()) {
+        const char *env_argv[] = { "systemctl", "--user", "import-environment",
+                                   "DISPLAY", "XAUTHORITY", "XDG_SESSION_TYPE", NULL };
+        char *ignored = NULL;
+        int env_rc = -1;
+        (void)tr_proc_capture(env_argv, 5000, 1024, true, &ignored, NULL, &env_rc);
+        free(ignored);
     }
 
     const char *sd_argv[] = { "systemctl", "--user", "start", k_service_name, NULL };
