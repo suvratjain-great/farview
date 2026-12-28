@@ -28,8 +28,8 @@ Which of these a particular computer offers depends on its desktop and hardware.
 
 ## What you need
 
-- A host: Windows 10 or 11 (x64); a Linux Wayland desktop (Ubuntu 24.04+,
-  Debian, Arch; GNOME, KDE Plasma, Sway, Hyprland; X11 is not supported); or
+- A host: Windows 10 or 11 (x64); a Linux desktop on Xorg or Wayland
+  (Ubuntu 22.04+, Debian, Arch); or
   macOS 13 or later (untested).
 - A viewer: a current browser. Chrome, Edge or another Chromium browser gives the
   most (full keyboard capture, desktop shortcuts).
@@ -42,7 +42,7 @@ covers building them yourself.
 
 ## Install on Linux
 
-### Ubuntu 24.04+ / Debian
+### Ubuntu 22.04+ / Debian
 
 On the computer you want to control, in a copy of this source tree:
 
@@ -50,15 +50,18 @@ On the computer you want to control, in a copy of this source tree:
 sudo apt install build-essential cmake ninja-build pkg-config python3 dpkg-dev \
   wayland-protocols libwayland-dev libdrm-dev libssl-dev libpam0g-dev \
   libpipewire-0.3-dev libsystemd-dev libei-dev \
+  libx11-dev libxext-dev libxtst-dev libxfixes-dev libxrandr-dev libxdamage-dev \
   libxkbcommon0 curl libx264-dev      # the last three are needed by the tests
 
 cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build linux/build
 ctest --test-dir linux/build --output-on-failure
 
-./linux/packaging/deb/build-deb.sh --binary linux/build/farview --version 2.5.0 --out-dir dist
-sudo apt install ./dist/farview_2.5.0_amd64.deb      # arm64: farview_2.5.0_arm64.deb
+./linux/packaging/deb/build-deb.sh --binary linux/build/farview --version 2.5.2 --out-dir dist
+sudo apt install ./dist/farview_2.5.2_amd64.deb      # arm64: farview_2.5.2_arm64.deb
 ```
+
+Ubuntu 22.04 has no `libei-dev`; leave it out there.
 
 ### Arch
 
@@ -100,22 +103,22 @@ Either **on a Linux machine** (the route that has actually been run). It needs
 CMake 3.24+, Ninja, Python 3 with pip, curl and bzip2:
 
 ```sh
-LLVM_MINGW_ROOT=/path/to/llvm-mingw scripts/cross-build-windows.sh --version 2.5.0
-# -> dist/Farview-2.5.0-windows-x64-setup.exe and a portable .zip
+LLVM_MINGW_ROOT=/path/to/llvm-mingw scripts/cross-build-windows.sh --version 2.5.2
+# -> dist/Farview-2.5.2-windows-x64-setup.exe and a portable .zip
 ```
 
 Or **on Windows** with Visual Studio 2022 C++ Build Tools, CMake 3.24+, Python 3
 and a Windows SDK (not run for this fork):
 
 ```powershell
-.\windows\release.ps1 -Version 2.5.0   # builds, then puts setup.exe and the .zip in dist\
+.\windows\release.ps1 -Version 2.5.2   # builds, then puts setup.exe and the .zip in dist\
 ```
 
 ### 2. Install
 
 1. If TailRemote is installed, quit it and preferably uninstall it (see
    [Coming from TailRemote](#coming-from-tailremote)).
-2. Run `Farview-2.5.0-windows-x64-setup.exe`. The build is **not code-signed**,
+2. Run `Farview-2.5.2-windows-x64-setup.exe`. The build is **not code-signed**,
    so Windows SmartScreen will warn: *More info*, then *Run anyway*, only for a
    file you built yourself or got from this repository's releases.
 3. Farview installs to `C:\Program Files\Farview`, adds the `farview` command,
@@ -269,7 +272,8 @@ systemctl --user disable --now tailremote-host.service
 - Builds are not code-signed.
 - Windows is x64 only. Linux arm64 has packaging support but has not been built
   for this fork.
-- Wayland only on Linux. What works depends on the compositor.
+- On Linux with Wayland, what works depends on the compositor. On Xorg there is
+  no settings window, after-reboot login or virtual display.
 - No relay: the viewer must reach the host over Tailscale, a VPN or the LAN.
 - On Linux, the viewer's one-tap unlock form is GNOME only.
 - The Windows virtual display needs the third-party

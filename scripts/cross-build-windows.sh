@@ -8,7 +8,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="2.5.1"
+VERSION="2.5.2"
 CACHE="${FARVIEW_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/farview-mingw}"
 OUT="$ROOT/dist"
 JOBS="${JOBS:-$(nproc)}"

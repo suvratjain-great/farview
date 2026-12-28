@@ -1,15 +1,16 @@
 # Farview Linux host
 
 Part of Farview, a modified version of TailRemote by Lewis Orton
-([NOTICE.md](../NOTICE.md)). A native C11 host for Wayland with PipeWire audio,
-wlroots or portal capture and input, NVENC / VA-API / software encoding, a
+([NOTICE.md](../NOTICE.md)). A native C11 host for Xorg and Wayland, with PipeWire or
+PulseAudio sound, X11, wlroots or portal capture and input, NVENC / VA-API / software encoding, a
 Wayland panel, clipboard sync, sleep inhibit and Wake-on-LAN.
 
 **This host has not been run on a real Linux computer.** It builds, tests and
 installs on a clean Ubuntu 24.04, and worked in a virtual machine with a
 headless Sway and greetd (video, input, clipboard, upload, LAN mode, boot
-login and unlock). GNOME, KDE, Hyprland, GDM, SDDM, a GPU and audible sound are
-untested.
+login and unlock). The Xorg path is tested on Ubuntu 22.04 and 24.04 on a
+virtual X server, including sound (`tests/e2e/x11_session.mjs`). GNOME, KDE,
+Hyprland, GDM, SDDM and a GPU are untested.
 
 ## Build and install
 
@@ -19,15 +20,16 @@ See [the main README](../README.md#install-on-linux) for the package list.
 cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build linux/build
 ctest --test-dir linux/build --output-on-failure
-./linux/packaging/deb/build-deb.sh --binary linux/build/farview --version 2.5.1 --out-dir dist
-sudo apt install ./dist/farview_2.5.1_amd64.deb
+./linux/packaging/deb/build-deb.sh --binary linux/build/farview --version 2.5.2 --out-dir dist
+sudo apt install ./dist/farview_2.5.2_amd64.deb
 systemctl --user enable --now farview-host.service
 ```
 
 On Arch, run `makepkg -si` in `linux/packaging/arch`.
 
 The build needs CMake 3.20+, Ninja, pkg-config, a C11 compiler, OpenSSL 3, and
-the Wayland, `wayland-protocols`, libdrm and PAM headers. PipeWire, `libsystemd`
+the Wayland, `wayland-protocols`, libdrm, PAM and X11 headers (`libx11-dev
+libxext-dev libxtst-dev libxfixes-dev libxrandr-dev libxdamage-dev`). PipeWire, `libsystemd`
 and `libei` headers are optional to the build but leave features out when
 missing (audio, portal capture and input, unlock, virtual display input), so
 install them. The tests also need `libxkbcommon0`, `curl` and an H.264 library
@@ -122,7 +124,7 @@ run yourself, set `FARVIEW_UPDATE_URL` to the HTTPS address of its
 `scripts/generate-latest-json.mjs` writes that file from a folder of packages:
 
 ```sh
-node scripts/generate-latest-json.mjs --version 2.5.1 --dir dist \
+node scripts/generate-latest-json.mjs --version 2.5.2 --dir dist \
   --base-url https://updates.example.com/farview
 FARVIEW_UPDATE_URL=https://updates.example.com/farview/latest.json farview update --check
 ```
@@ -140,4 +142,8 @@ The code has paths for these; none has been verified for this fork:
 | GNOME | `xdg-desktop-portal` + PipeWire | yes, after a one-time approval |
 | KDE Plasma 6 | `xdg-desktop-portal` + PipeWire | Plasma 6.5+ (live resize 6.8+) |
 
-X11 sessions are not supported.
+| Any desktop on Xorg | X11 (MIT-SHM, XTEST) | no |
+
+On Xorg, install `xclip` for the clipboard. There the desktop icon turns the
+host on and shows its address; the settings window, getting in after a reboot
+and virtual displays are Wayland only.

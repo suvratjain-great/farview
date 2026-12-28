@@ -293,3 +293,17 @@ jobs:
             --version 0.0.0-ci --out-dir dist
           sudo apt-get install -y ./dist/*.deb
           /usr/bin/farview --version
+
+      - name: Keep the Ubuntu 22.04 package for trying out
+        if: matrix.ubuntu == '22.04'
+        run: |
+          version="$(cat .github/release-version)"
+          ./linux/packaging/deb/build-deb.sh --binary build-linux/farview \
+            --version "$version" --arch amd64 --out-dir try
+          mv "try/farview_${version}_amd64.deb" "try/farview_${version}_ubuntu22.04_amd64.deb"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.ubuntu == '22.04'
+        with:
+          name: farview-ubuntu22.04
+          path: try/*.deb

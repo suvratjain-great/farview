@@ -2,7 +2,7 @@
 // Writes the latest.json that `farview update` reads, for Linux packages you built
 // yourself and put on your own HTTPS server next to it. Farview has no update server.
 //
-//   node scripts/generate-latest-json.mjs --version 2.5.1 --dir dist \
+//   node scripts/generate-latest-json.mjs --version 2.5.2 --dir dist \
 //     --base-url https://files.example.com/farview
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';

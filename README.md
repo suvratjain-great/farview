@@ -36,7 +36,7 @@ Then get your file from **[Downloads](../../releases/latest)**:
 
 ### Windows
 
-1. Run `Farview-2.5.1-windows-x64-setup.exe`, then click **More info** and **Run anyway**.
+1. Run `Farview-2.5.2-windows-x64-setup.exe`, then click **More info** and **Run anyway**.
 2. Right-click the Tailscale icon by the clock: **Preferences**, **Run unattended**.
 3. Open Farview.
 
@@ -48,10 +48,13 @@ If Windows Defender flags it, don't override it. [Report it here](../../issues) 
 2. Open it. In **System Settings > Privacy & Security**, click **Open Anyway**.
 3. There too, allow **Screen Recording** and **Accessibility**, then reopen Farview.
 
-### Linux (Ubuntu 24.04+ or Debian, Wayland)
+### Linux (Ubuntu 22.04 or newer, Xorg or Wayland)
+
+Ubuntu 22.04 has its own file, with `ubuntu22.04` in the name.
 
 ```sh
-sudo apt install ./farview_2.5.1_amd64.deb
+sudo apt install ./farview_2.5.2_amd64.deb              # Ubuntu 24.04 or newer
+sudo apt install ./farview_2.5.2_ubuntu22.04_amd64.deb  # Ubuntu 22.04
 sudo tailscale set --operator="$USER"
 systemctl --user enable --now farview-host.service
 farview status

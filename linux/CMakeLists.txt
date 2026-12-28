@@ -244,7 +244,7 @@ target_include_directories(farview PRIVATE
   "${CMAKE_CURRENT_BINARY_DIR}"
 )
 if(NOT DEFINED FARVIEW_VERSION)
-  set(FARVIEW_VERSION "2.5.1")
+  set(FARVIEW_VERSION "2.5.2")
 endif()
 target_compile_definitions(farview PRIVATE
   FARVIEW_VERSION="${FARVIEW_VERSION}"
